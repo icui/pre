@@ -223,7 +223,7 @@ struct EntryCardContent: View {
         case .findControls: FindHeaderControls(window: window, state: window.findViewState)
         case .chatLocation:
             if let session = window.chats.session(entry.id), window.chatPromptHost(session) != nil {
-                MacChatLocationButton(window: window, session: session, showsName: !hasNarrowHeader)
+                MacChatHostBadge(window: window, session: session, showsName: !hasNarrowHeader)
             }
         case .chatBackgroundTasks:
             if let session = window.chats.session(entry.id) {
@@ -273,7 +273,7 @@ struct EntryCardContent: View {
             if let outline = window.diffOutlineController(for: entry.id, isPopup: isPopup) {
                 DiffOutlineButton(controller: outline)
             }
-        } else if let ref = SmartEntry.RemoteDiff(entry.id) {
+        } else if let ref = SmartEntry.HostFile(entry.id) {
             if (window.fileModes[entry.id] ?? ref.defaultMode) == .hostChanges {
                 DiffOutlineButton(controller: window.diffOutlineController(for: entry.id, isPopup: isPopup))
             }
@@ -283,7 +283,7 @@ struct EntryCardContent: View {
     }
 
     @ViewBuilder private func fileModes(for entry: SmartEntry) -> some View {
-        if let ref = SmartEntry.RemoteDiff(entry.id) {
+        if let ref = SmartEntry.HostFile(entry.id) {
             let mode = window.fileModes[entry.id] ?? ref.defaultMode
             let modes = FileViewMode.hostModes(canPreview: FilePreviewCatalog.builtIn.canPreviewTextFile(URL(filePath: ref.path)), isOutside: ref.isOutside)
             if modes.count > 1 {
@@ -296,14 +296,9 @@ struct EntryCardContent: View {
             } ?? false
             let canPreview = !isBinary && (entry.url.map { FilePreviewCatalog.builtIn.canPreviewTextFile($0) } ?? false)
             let mode = window.fileModes[entry.id] ?? .file
-            let local = mode.isHostView ? .file : mode
             let selection = Binding(get: { mode }, set: { window.fileModes[entry.id] = $0 == .file ? nil : $0 })
-            let modes = local.available(for: window.change(for: entry), canPreview: canPreview)
-            if let path = window.syncedPath(of: entry), let root = window.git?.root {
-                FileVersionPicker(state: window.remoteChangesState, sync: window.hostSync, path: path, root: root,
-                                  chosenHost: window.runDestinationPreference.host.hostID, modes: modes,
-                                  canPreview: canPreview, change: window.change(for: entry), selection: selection)
-            } else if modes.count > 1 {
+            let modes = mode.available(for: window.change(for: entry), canPreview: canPreview)
+            if modes.count > 1 {
                 FileModePicker(modes: modes, selection: selection)
             }
         }

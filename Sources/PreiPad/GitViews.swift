@@ -40,8 +40,8 @@ struct IPadChangesView: View {
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
-        HostWorkingChanges(sync: model.hostSync, context: model.remoteChangesContext(repo)) { remoteChanges, remoteSection in
-            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges, showsLocalHeader: remoteSection?.isExpected == true) {
+        IPadHostChanges(repo: repo) { showsLocalHeader, hostChanges in
+            GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader) {
                 EmptyView()
             } banner: {
                 if !model.gitStaleLocks.isEmpty {
@@ -59,7 +59,7 @@ struct IPadChangesView: View {
                         .foregroundStyle(.orange)
                 }
             } remoteSection: {
-                remoteSection
+                hostChanges
             } compactRowMenu: { diff, change, group in
                 ContextMenuItem.button("Open", systemImage: "plusminus") {
                     model.openLink(diff)
@@ -72,8 +72,7 @@ struct IPadChangesView: View {
                 }
                 if let change {
                     ContextMenuItem.divider
-                    ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked,
-                                                    disabled: remoteChanges?.isBusy == true) { command in
+                    ContextMenuItem.gitFileCommands(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
                         switch command {
                         case .stage, .markResolved: model.stage([change])
                         case .unstage: model.unstage([change])
@@ -153,20 +152,20 @@ struct IPadChangesView: View {
             ContextMenuItem.divider
             if commit.hash == repo.status.oid {
                 ContextMenuItem.button("Undo Commit", systemImage: "arrow.uturn.backward",
-                                       disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
+                                       disabled: repo.operation != nil) {
                     model.undoHeadCommit(commit.hash)
                 }
                 ContextMenuItem.button("Amend…", systemImage: "pencil",
-                                       disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
+                                       disabled: repo.operation != nil) {
                     model.amendLastCommit()
                 }
             }
             ContextMenuItem.button("Revert to This Commit", systemImage: "clock.arrow.circlepath",
-                                   disabled: commit.hash == repo.status.oid || repo.operation != nil || model.isCommittingRemoteChanges) {
+                                   disabled: commit.hash == repo.status.oid || repo.operation != nil) {
                 model.revertToCommit(commit.hash, subject: commit.entry.title)
             }
             ContextMenuItem.button("New Branch from Commit…", systemImage: "arrow.triangle.branch",
-                                   disabled: repo.operation != nil || model.isCommittingRemoteChanges) {
+                                   disabled: repo.operation != nil) {
                 model.newBranchFromCommit(commit.hash)
             }
         }
@@ -253,6 +252,26 @@ struct IPadGitDiffView: View {
     }
 }
 
+/// What hosts have for the branch checked out here, for the Changes list.
+private struct IPadHostChanges<Content: View>: View {
+    @EnvironmentObject private var model: IPadModel
+    let repo: GitWorkspace
+    @ViewBuilder let content: (Bool, HostBranchChangesView?) -> Content
+
+    var body: some View {
+        if let sync = model.hostBranches, let context = model.hostBranchContext(repo.root) {
+            HostWorkingChanges(sync: sync, state: model.hostChanges, context: context, branch: repo.checkedOutBranch, commit: repo.status.oid,
+                               shortcutEnabled: !repo.offersCommit(model.commitOptions), openDiff: {
+                // A chat link may have left the same entry showing the file's text.
+                model.hostModes[$0.id] = nil
+                model.openLink($0, placement: $1)
+            }, switchBranch: { model.switchBranch($0) }) { content($0, $1) }
+        } else {
+            content(false, nil)
+        }
+    }
+}
+
 /// One file's combined diff over the branch's commits, read-only.
 struct IPadBranchDiffView: View {
     @EnvironmentObject private var model: IPadModel
@@ -262,9 +281,9 @@ struct IPadBranchDiffView: View {
     @State private var loadedKey: String?
 
     var body: some View {
-        let context = model.branchChangesContext.showing(SmartEntry.branchDiffWorktree(entry.id))
+        let context = model.branchChangesContext
         VStack(spacing: 0) {
-            BranchDiffCaption(base: state.base(for: context.branch), context: context)
+            BranchDiffCaption(base: state.base(for: context.branch))
             Divider()
             if let document {
                 DiffDocumentView(document: document, prefersSplit: model.settings.string(for: .editorDiffLayout) != "unified")

@@ -75,7 +75,7 @@ struct LiveRecovery {
                 if let self, dropped == nil || pendingReplies > 0, case .stdout(let data) = event {
                     buffer.append(data)
                     for line in LineCodec.takeLines(&buffer) {
-                        if case .reply(let id, .syncedFolder(_?))? = try? JSONDecoder().decode(ServerMessage.self, from: line) {
+                        if case .reply(let id, .ensuredBranchWorktree(_))? = try? JSONDecoder().decode(ServerMessage.self, from: line) {
                             if dropped != nil {
                                 // Lose an in-flight lookup halfway through the pending replies.
                                 if pendingReplies == 5, !droppedLookup {
@@ -119,7 +119,6 @@ struct LiveRecovery {
         try Data("approved".utf8).write(to: repo.appending(path: "sample"))
         try await sh("git", "add", "sample", in: repo)
         try await sh("git", "-c", "user.name=Pre", "-c", "user.email=pre@example.org", "commit", "-qm", "fixture", in: repo)
-        let baseline = try await GitTransfer.capture(GitTransfer.preview(workspace: repo))
         func remoteCommand(_ command: String) async throws -> String {
             let request = ProcessRequest(executable: "/usr/bin/ssh", arguments: destination.arguments(running: command))
             let output = await ProcessRunner.shared.run(request, timeout: 30)
@@ -142,26 +141,28 @@ struct LiveRecovery {
             connection.onRecovery = { recovery.append($0) }
             defer { connection.close() }
             let name = "pre-recovery-\(workspace.value.uuidString)"
-            let project = try await connection.send(baseline, folder: "~/" + name, root: repo).project
-            try #require(project.created && project.folder.hasSuffix("/" + name))
 
             func cleanup() async throws {
-                guard remote else { Self.forget(project); return }
-                _ = try await remoteCommand(project.cleanup)
+                let id = workspace.value.uuidString.lowercased()
+                guard remote else {
+                    for path in [name, ".pre/projects/" + id] { try? FileManager.default.removeItem(atPath: NSHomeDirectory() + "/" + path) }
+                    return
+                }
+                _ = try await remoteCommand("rm -rf \"$HOME/\(name)\" ~/.pre/projects/\(id)")
             }
             do { try await verify() }
             catch { try await cleanup(); throw error }
             try await cleanup()
 
             func verify() async throws {
-                let folder = try await connection.syncFolder(host: UUID(), to: baseline)
+                let folder = try await connection.worktree(for: repo, in: workspace, root: name)
                 let path = folder.path, checkout = folder.worktree
                 let elapsed = try #require(transport.dropped).duration(to: .now)
                 #expect(recovery == [true, false])
                 #expect(transport.droppedLookup == (trial == 3))
                 #expect(transport.transientFailures == 0 && transport.pendingReplies == 0)
-                if trial < 3 { print("[RECOVERY] lost sync to confirmed path", Self.ms(elapsed)) }
-                #expect(try await connection.worktrees().count == 1)
+                if trial < 3 { print("[RECOVERY] lost reply to confirmed path", Self.ms(elapsed)) }
+                #expect(try await connection.branchWorktrees().count == 1)
                 if remote {
                     let quoted = path.replacingOccurrences(of: "'", with: "'\\''")
                     #expect(try await remoteCommand("cat '\(quoted)/sample'") == "approved")
@@ -195,13 +196,6 @@ struct LiveRecovery {
                 #expect(!repeated && !state.gap && state.outcome == .exited(0))
                 _ = try await fresh.call(.stop(run: started.run.id))
             }
-        }
-    }
-
-    /// Remove what these checks made on this account.
-    static func forget(_ project: HostProject) {
-        for path in [project.folder, project.folder + "-worktrees", (project.path as NSString).deletingLastPathComponent] {
-            try? FileManager.default.removeItem(atPath: path)
         }
     }
 

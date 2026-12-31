@@ -33,36 +33,6 @@ public struct DiffSettingsSection: View {
     }
 }
 
-/// Settings › Hosts › Remote Changes.
-public struct RemotePrefetchSettingsSection: View {
-    public static let keys = [
-        SettingKey.hostsPrefetchRemoteChanges.rawValue,
-        SettingKey.hostsPrefetchMaxFiles.rawValue,
-        SettingKey.hostsPrefetchMaxMegabytes.rawValue
-    ]
-    let context: SettingsEditContext
-
-    public init(context: SettingsEditContext) { self.context = context }
-
-    public var body: some View {
-        if context.matchesAny(Self.keys) {
-            Section {
-                SettingSwitchRow(.hostsPrefetchRemoteChanges, context: context)
-                if context.shown.bool(for: .hostsPrefetchRemoteChanges) || !context.query.isEmpty {
-                    SettingNumberRow(.hostsPrefetchMaxFiles, unit: ("file", "files"), step: 10, context: context)
-                    SettingNumberRow(.hostsPrefetchMaxMegabytes, unit: ("MB", "MB"), step: 1, context: context)
-                }
-            } header: {
-                Text("Remote Changes")
-            } footer: {
-                Text("Prefetched files stay in memory without changing your local folder, and are discarded if the host changes or memory runs low.")
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-            }
-        }
-    }
-}
-
 /// Settings › Sidebar: the order of the entries below the divider and how many closed ones show.
 public struct SidebarSettingsSections: View {
     private struct Limit {

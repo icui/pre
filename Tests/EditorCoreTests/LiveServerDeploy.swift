@@ -168,10 +168,9 @@ struct LiveServerDeploy {
         var running: ProcessRunID?
         // Both hosts take transfers into their own checkouts; only macOS runs tasks so far.
         let repo = try await tinyRepository()
-        let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let sentOne = try await one.send(baseline, folder: "~/pre-deploy-one", root: repo)
-        let second = try await two.send(baseline, folder: "~/pre-deploy-two", root: repo)
-        let tree = try await two.syncFolder(host: UUID(), to: baseline).worktree
+        let initial = try await one.worktree(for: repo, in: w1, root: "pre-deploy-one")
+        let second = try await two.worktree(for: repo, in: w2, root: "pre-deploy-two")
+        let tree = second.worktree
         if two.info?.capabilities.contains(.task) == true {
             guard case .run(let started) = try await two.call(.start(worktree: tree, task: RemoteTaskSpec(argv: ["/bin/sleep", "8"]))) else {
                 Issue.record("no run"); return
@@ -179,7 +178,7 @@ struct LiveServerDeploy {
             running = started.run.id
         }
         one.close()
-        let removed = await shell(host, "test -d '\(sentOne.project.path)' && \(sentOne.project.cleanup) && echo removed")
+        let removed = await shell(host, "test -d '\(initial.project.path)' && \(initial.project.cleanup(root: "pre-deploy-one")) && echo removed")
         #expect(removed.stdoutText == "removed\n")
         guard case .runs(let runs) = try await two.call(.runs) else { Issue.record("no runs"); return }
         #expect(runs.count == (running == nil ? 0 : 1) && runs.allSatisfy { $0.outcome == nil })
@@ -197,7 +196,7 @@ struct LiveServerDeploy {
 
         // Uncertain: a stopped owner is reported, never replaced.
         two.close()
-        await shell(host, second.project.cleanup)
+        await shell(host, second.project.cleanup(root: "pre-deploy-two"))
         if let running {
             // Finished with nobody attached: its unseen outcome still holds the owner.
             try await Task.sleep(for: .seconds(8))
@@ -282,14 +281,7 @@ struct LiveServerDeploy {
 
     private func tinyRepository() async throws -> URL {
         let repo = URL(fileURLWithPath: NSTemporaryDirectory()).resolvingSymlinksInPath().appending(path: "pre-tiny-\(UUID().uuidString.prefix(6))")
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-        for args in [["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]] {
-            let output = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: args, workingDirectory: repo), timeout: 30)
-            #expect(output.outcome.isSuccess)
-        }
-        try Data("one\n".utf8).write(to: repo.appending(path: "file.txt"))
-        let add = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: ["add", "file.txt"], workingDirectory: repo), timeout: 30)
-        #expect(add.outcome.isSuccess)
+        try await TestRepository.make(at: repo, ["file.txt": "one\n"])
         return repo
     }
 }

@@ -7,35 +7,16 @@ public enum FileViewMode: String, CaseIterable, Sendable {
     case unstaged = "Unstaged"
     case staged = "Staged"
     case comparison = "Comparison"
-    /// The version in a host's synced copy, read only.
+    /// The version in a branch's worktree on a host, read only.
     case hostFile = "Remote File"
     case hostChanges = "Remote Changes"
     case hostPreview = "Remote Preview"
 
-    /// Shows a host's version of the file rather than the one here.
+    /// Shows a host's version of the file.
     public var isHostView: Bool {
         switch self {
         case .hostFile, .hostChanges, .hostPreview: true
         default: false
-        }
-    }
-
-    /// The same kind of view of the host's version.
-    public var onHost: Self {
-        switch self {
-        case .file, .hostFile: .hostFile
-        case .preview, .hostPreview: .hostPreview
-        case .conflicts, .unstaged, .staged, .comparison, .hostChanges: .hostChanges
-        }
-    }
-
-    /// The same kind of view of the version here.
-    public func onThisDevice(change: GitChange?) -> Self {
-        switch self {
-        case .hostFile: .file
-        case .hostPreview: .preview
-        case .hostChanges: Self.defaultChanges(for: change) ?? .file
-        default: self
         }
     }
 

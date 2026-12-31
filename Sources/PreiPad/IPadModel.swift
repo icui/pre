@@ -9,6 +9,9 @@ import Foundation
 import QuickLook
 import SwiftUI
 import UIKit
+#if canImport(PreGit)
+import PreGit
+#endif
 
 /// A file's text as edited, and the disk version it was read from. Kept while the window is open,
 /// so switching files never drops an unsaved edit.
@@ -148,31 +151,28 @@ final class IPadModel: ObservableObject {
     weak var hosts: HostsModel? {
         didSet {
             #if canImport(PreGit)
-            hostSync = hosts.map { HostSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
-            hostSync?.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
-            hostSync?.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
-            hostSync?.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshContents() } }
-            hostSync?.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($2, on: $1) } }
-            hostSync?.openChat = { [weak self] in self?.newChat(in: $0, prompt: $1) }
-            worktreeSubscription = hostSync?.followWorktrees(for: $git)
-            countSubscription = hostSync?.remoteChangeCount(for: $git).sink { [weak self] in
-                self?.remoteChangeCount = $0
+            hostBranches = hosts.map { HostBranchSync(hosts: $0, git: .embedded(signature: Self.commitSignature), folder: .applicationSupportDirectory) }
+            hostBranches?.openChat = { [weak self] place, prompt in
+                guard let self, let host = hosts?.list.hosts.first(where: { $0.id == place.host }) else { return }
+                newChat(in: ChatPlace(host: .remote(id: host.id, name: host.name), branch: place.branch, isFixed: true), prompt: prompt)
             }
-            activitySubscription = hostSync?.remoteActivity(for: $git).sink { [weak self] _ in
-                self?.scheduleRemotePrefetch()
+            hostBranches?.onCommit = { [weak self] in
+                self?.chats.markReviewed(committedIn: $0.branch, on: $0.host)
+                self?.saveChats()
             }
+            countSubscription = hostBranches?.changeCount(for: $git).sink { [weak self] in self?.remoteChangeCount = $0 }
+            branchSubscription = $git.map { [$0?.root.path, $0?.checkedOutBranch, $0?.status.oid] }
+                .removeDuplicates()
+                .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
+                .sink { [weak self] _ in self?.refreshRunHost() }
             #endif
         }
     }
-    /// Keeps projects' synced folders on hosts up to date.
-    private(set) var hostSync: HostSync?
+    /// The branches of this project on hosts, and the one transfer going on.
+    private(set) var hostBranches: HostBranchSync?
     @Published private(set) var remoteChangeCount = 0
-    /// While remote changes are committed on their host and brought here, whatever moves the branch is disabled and refused.
-    @Published private(set) var isCommittingRemoteChanges = false
     private var countSubscription: AnyCancellable?
-    private var worktreeSubscription: AnyCancellable?
-    private var activitySubscription: AnyCancellable?
-    private var memoryWarningSubscription: AnyCancellable?
+    private var branchSubscription: AnyCancellable?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
     var taskRunner: IPadTaskRunner? = FixtureTaskRunner.requested()
 
@@ -230,94 +230,82 @@ final class IPadModel: ObservableObject {
         return hosts?.list.hosts.first { $0.id == id }
     }
 
-    /// The worktree on `runHost` they use, or nil for the synced copy.
-    var runWorktree: ChosenWorktree? { runHost == nil ? nil : selectedProject.flatMap { library.project($0)?.runWorktree } }
-
-    /// Where they run, by host and worktree.
+    /// Where they run.
     var runPlace: RunDestinationPreference? {
-        runHost.map { RunDestinationPreference(host: .remote(id: $0.id, name: $0.name), worktree: runWorktree) }
+        runHost.map { RunDestinationPreference(host: .remote(id: $0.id, name: $0.name)) }
     }
 
-    /// New Worktree under Run On: runs go there from now on.
-    func newHostWorktree(on host: ExecutionHostProfile, asksForName: Bool) {
-        guard let project = selectedProject, let root = workspace?.root, let hostSync else { return }
-        let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? root).isEmpty
-        Task {
-            await hostSync.newWorktree(for: root, on: host, asksForName: asksForName, hasUnsavedEdits: hasUnsavedEdits) {
-                // Another project may have been opened meanwhile; its choice stays.
-                if selectedProject == project { chooseRunHost(host.id, worktree: $0) }
-            }
-        }
-    }
-
-    /// Runs go to the synced copy once the worktree they used is gone.
-    func leaveWorktrees(_ gone: [ManagedWorktreeStatus], on host: ExecutionHostProfile) {
-        if gone.contains(where: { $0.id == branchChanges.worktree }) { branchChanges.worktree = nil }
-        guard runHost?.id == host.id, let worktree = runWorktree, gone.contains(where: { $0.id == worktree.id }) else { return }
-        chooseRunHost(host.id)
-        hostSync?.tellSwitched(from: worktree, on: host.name)
-    }
-
-    /// Why nothing can start in `place`: its worktree was deleted.
-    func runProblem(_ place: RunDestinationPreference) -> String? {
-        (git?.root ?? workspace?.root).flatMap { hostSync?.worktreeProblem(place, root: $0) }
-    }
-
-    /// A task or terminal command finished, so files where it ran may have changed.
-    func noteHostWorkEnded(on host: UUID, in worktree: ChosenWorktree?) {
-        if worktree == nil { hostSync?.noteWorkEnded(on: host) } else { hostSync?.noteWorktreeWorkEnded(root: git?.root ?? workspace?.root, on: host) }
-    }
-
-    /// Run this project's tasks, terminals and new chats on `id` from now on, in `worktree` or its synced copy. Work already running, other
+    /// Run this project's tasks, terminals and new chats on `id` from now on. Work already running, other
     /// projects and the connection to the host before stay as they are.
-    func chooseRunHost(_ id: UUID, worktree: ChosenWorktree? = nil) {
-        guard let project = selectedProject, let root = workspace?.root else { return }
-        let previous = library.project(project)?.runHost
-        if previous != id || runWorktree != worktree {
-            if let previous, previous != id { hostSync?.cancelPendingSave(for: root, on: previous) }
-            projects.library.setRunHost(id, worktree: worktree, for: project)
+    func chooseRunHost(_ id: UUID) {
+        guard let project = selectedProject, workspace != nil else { return }
+        if library.project(project)?.runHost != id {
+            projects.library.setRunHost(id, for: project)
             persist()
         }
         connectRunHost()
-        // Files saved while work ran elsewhere weren't sent. Shells still open there need them.
-        if previous != id, let runHost { hostSync?.noteSaved(in: root, savedPaths: [], on: runHost) }
+        refreshRunHost()
     }
 
-    /// Connects this project's host unless it is already, so saves reach its synced folder.
+    /// Connects this project's host unless it is already.
     func connectRunHost() {
         guard workspace != nil, let runHost, let session = hosts?.session(runHost), !session.isActive else { return }
         session.connect()
     }
 
+    // MARK: Branches on hosts
+
+    /// What work on a host needs to know about the repository here. Throws outside a Git repository.
+    func hostBranchContext() async throws -> HostBranchContext {
+        if let git, let context = hostBranchContext(git.root) { return context }
+        guard let root = workspace?.root else { throw CancellationError() }
+        #if canImport(PreGit)
+        let found = try await Task.detached { try EmbeddedGitTransfer.repositoryRoot(root) }.value
+        if let context = hostBranchContext(found) { return context }
+        #endif
+        throw GitSnapshot.Failure.refused("Embedded Git isn’t available in this build.")
+    }
+
+    /// Nil in a build without embedded Git.
+    func hostBranchContext(_ root: URL) -> HostBranchContext? {
+        #if canImport(PreGit)
+        let service = EmbeddedGitService(root: root, signature: Self.commitSignature, credentials: gitCredentials, ssh: Self.gitSSH)
+        return HostBranchContext(root: root, service: service, defaultBranch: settings.configuredDefaultBranch,
+                                 drafts: { [weak self] in Set((self?.unsavedDrafts(in: root) ?? [:]).keys) },
+                                 changeCheckout: { [weak self] write in
+            guard let self, git?.root == root else { throw CancellationError() }
+            defer { refreshContents() }
+            try await write(service)
+            await markCommittedChatReviews(in: root, service: service, amendedFrom: nil)
+        })
+        #else
+        return nil
+        #endif
+    }
+
+    /// Checks the chosen host's worktrees again.
+    func refreshRunHost() {
+        guard let git, let runHost, let hostBranches, let context = hostBranchContext(git.root) else { return }
+        Task { await hostBranches.refresh(context, on: runHost) }
+    }
+
+    /// A task, terminal command or chat reply finished there, so files and commits may have changed.
+    func noteHostWorkEnded(on hostID: UUID) {
+        guard let git, let hostBranches, let host = hosts?.list.hosts.first(where: { $0.id == hostID }), let context = hostBranchContext(git.root) else { return }
+        Task { await hostBranches.noteWorkEnded(context, on: host) }
+    }
+
     func showsToolbarItem(_ item: TitlebarItem) -> Bool { settings.shows(item) }
-
-    /// Bring the synced folder on `host` up to date, for shells already open in it.
-    func syncNow(on host: ExecutionHostProfile, showingChanges: Bool = false) {
-        guard let root = workspace?.root, let hostSync else { return }
-        Task {
-            let problem = await hostSync.syncNow(root, on: host, showingChanges: showingChanges)
-            if git == nil { refreshGit() }
-            if let problem { message = "Couldn’t sync to \(host.name): \(problem)" }
-        }
-    }
-
-    /// Choose which held files go to `host`, then send them.
-    func reviewFilesNotSent(to host: ExecutionHostProfile) {
-        guard let root = workspace?.root, let hostSync else { return }
-        Task {
-            do {
-                if try await hostSync.reviewHeldFiles(root, on: host) { syncNow(on: host) }
-            } catch { message = "Couldn’t read the files: \(error.localizedDescription)" }
-        }
-    }
 
     func unsavedDrafts(in root: URL) -> [String: Data] {
         let prefix = FileNode.canonical(root).path + "/"
         var result: [String: Data] = [:]
         for (url, buffer) in buffers where buffer.isEdited {
             let path = FileNode.canonical(url).path
-            guard path.hasPrefix(prefix) else { continue }
-            result[String(path.dropFirst(prefix.count))] = Data(buffer.text.utf8)
+            let relative = String(path.dropFirst(prefix.count))
+            // `.pre/` never goes to a host.
+            guard path.hasPrefix(prefix), !GitSnapshot.isPrivate(relative) else { continue }
+            result[relative] = Data(buffer.text.utf8)
         }
         return result
     }
@@ -366,7 +354,7 @@ final class IPadModel: ObservableObject {
     let requestedGitCredentialKeys = GitCredentialKeys()
     let commitHistory = CommitHistoryState()
     let branchChanges = BranchChangesState()
-    let remoteChanges = RemoteChangesState()
+    let hostChanges = HostBranchChanges()
     var gitRefreshToken: UUID?
 
     func canPreview(_ url: URL) -> Bool {
@@ -396,7 +384,6 @@ final class IPadModel: ObservableObject {
                 } else {
                     window.scheduleAutoCommitMessageIfNeeded()
                 }
-                window.scheduleRemotePrefetch()
                 if key == SettingKey<Int>.terminalHistoryLimit.rawValue {
                     window.updateTerminalHistory()
                 }
@@ -437,7 +424,7 @@ final class IPadModel: ObservableObject {
         case .newClaudeChat, .newCodexChat, .newAntigravityChat:
             if let provider = shortcut.chatProvider { newChat(provider: provider) }
         case .newTerminal:
-            if area.isLaunchingPopup, let host = runHost { newHostTerminal(on: host, worktree: runWorktree) }
+            if area.isLaunchingPopup, let host = runHost { newHostTerminal(on: host) }
             else { open(.terminalLauncher) }
         case .changes: openFromView(git?.changes ?? .changes(count: 0))
         case .plan: openFromView(.plan(for: plan.document))
@@ -517,12 +504,6 @@ final class IPadModel: ObservableObject {
         settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
         cards.entry = { [weak self] in self?.entry(id: $0) }
         cards.row = { [weak self] in self?.sidebarFrame($0) }
-        remoteChanges.$isCommitting.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
-        memoryWarningSubscription = NotificationCenter.default.publisher(
-            for: UIApplication.didReceiveMemoryWarningNotification
-        ).sink { [weak self] _ in
-            self?.remoteChanges.releaseCachedContents()
-        }
         plan.host = self
         // The sidebar and command menus show the plan's goal and steps.
         planSubscription = plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
@@ -909,9 +890,7 @@ final class IPadModel: ObservableObject {
 
     func previewAsPopup(_ url: URL) {
         previews.insert(url)
-        let entry = entry(for: url, isDirectory: false)
-        hostModes[entry.id] = nil
-        showPopup(entry)
+        showPopup(entry(for: url, isDirectory: false))
     }
 
     var terminalSidebarEntries: [SmartEntry] {
@@ -953,7 +932,7 @@ final class IPadModel: ObservableObject {
         if id == SmartEntry.userGuide.id { return .userGuide }
         if let commit = commitHistory.commitEntry(id) { return commit }
         if let commit = git?.commits.first(where: { $0.id == id }) { return commit }
-        if let ref = SmartEntry.RemoteDiff(id) { return ref.entry }
+        if let ref = SmartEntry.HostFile(id) { return ref.entry }
         if let ref = SmartEntry.parseRunDiff(id) {
             return .runDiff(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path)
         }
@@ -1018,7 +997,7 @@ final class IPadModel: ObservableObject {
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
             let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
-            newHostTerminal(on: host, worktree: runWorktree, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
+            newHostTerminal(on: host, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
         }
@@ -1131,7 +1110,7 @@ final class IPadModel: ObservableObject {
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         if entry.id == SmartEntry.terminalLauncherID {
             guard let host = runHost else { showTerminalOptions(); return }
-            newHostTerminal(on: host, worktree: runWorktree, asPopup: true, fromSidebar: fromSidebar,
+            newHostTerminal(on: host, asPopup: true, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
         }
@@ -1162,7 +1141,7 @@ final class IPadModel: ObservableObject {
             guard let host = runHost else { showTerminalOptions(); return false }
             guard let root = workspace?.root else { return false }
             let before = area
-            let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, worktree: runWorktree, workingDirectory: root)
+            let session = terminals.add(startingOn: host.id, hostName: host.name, directory: nil, branch: git?.checkedOutBranch, workingDirectory: root)
             if case .replace = zone, let pane { dismissedSlots.removeValue(forKey: pane) }
             area.drop(session.entry, on: pane, zone: zone)
             connectStartingTerminal(session.id, undo: (before, area))
@@ -1513,7 +1492,9 @@ final class IPadModel: ObservableObject {
         switch command {
         case .home: return workspace == nil
         case .settings, .unifiedInput, .userGuide: return true
-        case .togglePreview: return activeURL.map { canPreview($0) } ?? false
+        case .togglePreview:
+            if let file = area.activeEntry.flatMap({ SmartEntry.HostFile($0) }) { return canPreviewText(URL(filePath: file.path)) }
+            return activeURL.map { canPreview($0) } ?? false
         case .save:
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
             return buffers[url]?.isEdited == true && buffers[url]?.canWrite == true
@@ -1533,8 +1514,8 @@ final class IPadModel: ObservableObject {
         switch command {
         case .home: open(.home(pinned: true))
         case .togglePreview:
-            if let id = area.activeEntry, let mode = hostModes[id] {
-                hostModes[id] = mode == .hostPreview ? .hostFile : .hostPreview
+            if let id = area.activeEntry, let file = SmartEntry.HostFile(id) {
+                hostModes[id] = (hostModes[id] ?? file.defaultMode) == .hostPreview ? .hostFile : .hostPreview
             } else if let activeURL {
                 previews.formSymmetricDifference([activeURL])
             }
@@ -1647,7 +1628,7 @@ final class IPadModel: ObservableObject {
         if id == SmartEntry.historyID { return .history() }
         if id == SmartEntry.settingsID { return .settings() }
         if id == SmartEntry.userGuide.id { return .userGuide }
-        if let ref = SmartEntry.RemoteDiff(id) { return ref.entry }
+        if let ref = SmartEntry.HostFile(id) { return ref.entry }
         if let ref = SmartEntry.parseRunDiff(id) {
             return .runDiff(chatID: ref.chatID, reviewID: ref.reviewID, path: ref.path)
         }
@@ -1921,7 +1902,6 @@ final class IPadModel: ObservableObject {
             // tasks.json or a build file may have changed the project's tasks.
             reloadTasks()
             reloadPlanAfterSave(url)
-            noteFileSaved(url)
             return true
         case .failure(CoordinatedFileError.changedOnDisk):
             conflict = url

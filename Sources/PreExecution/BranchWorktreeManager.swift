@@ -44,6 +44,12 @@ public struct BranchWorktreeManager: Sendable {
 
     // MARK: Records
 
+    private static func isID(_ id: String) -> Bool {
+        (8...36).contains(id.utf8.count) && id.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) || $0 == 0x2D }
+    }
+
+    private static func now() -> Date { Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)) }
+
     private func state(_ id: String) -> String { container + "/" + id }
 
     private func recordNames() throws -> [String] {
@@ -52,7 +58,7 @@ public struct BranchWorktreeManager: Sendable {
     }
 
     private func read(_ id: String) -> Record? {
-        guard ManagedWorktrees.isID(id), WorktreeFiles.isRegular(state(id) + ".json"),
+        guard Self.isID(id), WorktreeFiles.isRegular(state(id) + ".json"),
               let data = try? Data(contentsOf: URL(fileURLWithPath: state(id) + ".json")),
               let record = try? Self.decoder.decode(Record.self, from: data), record.id == id, record.project == project else { return nil }
         return record
@@ -193,7 +199,7 @@ public struct BranchWorktreeManager: Sendable {
     /// Take a lease for a run and note the run, before it starts.
     public func begin(_ run: ProcessRunID, label: String, in id: String) throws -> WorktreeLease {
         guard let lease = lease(on: id) else { throw ManagedWorktreeError.unknown(id) }
-        try update(id) { $0.uses.append(WorktreeUse(run: run, label: label, started: ManagedWorktrees.now())) }
+        try update(id) { $0.uses.append(WorktreeUse(run: run, label: label, started: Self.now())) }
         return lease
     }
 
@@ -202,7 +208,7 @@ public struct BranchWorktreeManager: Sendable {
 
     public func end(_ run: ProcessRunID, in id: String) async {
         guard let record = try? update(id, { record in
-            if let index = record.uses.firstIndex(where: { $0.run == run }) { record.uses[index].ended = ManagedWorktrees.now() }
+            if let index = record.uses.firstIndex(where: { $0.run == run }) { record.uses[index].ended = Self.now() }
         }) else { return }
         let old = record.uses.dropLast(Self.runsKept).filter { $0.ended != nil }.map(\.run)
         guard !old.isEmpty, (try? update(id) { $0.uses.removeAll { old.contains($0.run) } }) != nil else { return }
@@ -355,7 +361,7 @@ public struct BranchWorktreeManager: Sendable {
         do {
             _ = try await git.data(["worktree", "add", "--quiet", "--lock", "--reason", "Pre worktree"]
                                    + (exists ? ["--", path, branch] : ["--no-track", "-b", branch, "--", path, commit.value]), in: checkout)
-            let record = Record(id: id, project: project, branch: branch, path: WorktreeFiles.canonical(path) ?? path, created: ManagedWorktrees.now())
+            let record = Record(id: id, project: project, branch: branch, path: WorktreeFiles.canonical(path) ?? path, created: Self.now())
             try write(record)
             return record
         } catch {
@@ -480,7 +486,7 @@ public struct BranchWorktreeManager: Sendable {
         let (record, head, lease) = try await take(branch)
         defer { withExtendedLifetime(lease) {} }
         let tree = if let cursor { cursor.revision.value } else {
-            try await GitBaselines.workingTree(at: record.path, head: head, untracked: .all, git: git)
+            try await GitBaselines.workingTree(at: record.path, head: head, git: git)
         }
         return try await GitBaselines.changesBatch(from: head.value, to: tree, after: cursor, in: checkout, git: git, limitingTo: paths, omitsBefore: omitsBefore)
     }

@@ -58,9 +58,9 @@ public extension RemoteChatCoordinator {
         return token
     }
 
-    /// Start only after the workspace has synced and the host profile has been checked.
+    /// Start only after the branch's worktree is ready and the host profile has been checked.
     func launchRemoteTurn(_ id: String, draft: ChatDraft, history: [ChatMessage], host: ExecutionHostProfile,
-                          ready: HostSync.Ready, account: AgentAccountBinding, executable: String,
+                          ready: HostBranchSync.Ready, account: AgentAccountBinding, executable: String,
                           help: HelpPassage? = nil, skills: [AgentSkill] = [], plan: UUID? = nil,
                           wanted: () -> Bool) async throws {
         guard wanted(), let root = chatWorkspace, let session = chats.session(id),
@@ -265,10 +265,9 @@ public extension RemoteChatCoordinator {
         let project = record.run.worktree.workspace
         let source = HostWorktreeSource(host: host, backend: hosts.backend) { project }
         let sessions = chats.sessions
-        let ended = Date()
         loadingHostChanges.insert(id)
         Task { [weak self] in
-            let card = await source.review(of: record, in: session, among: sessions, ended: ended)
+            let card = await source.review(of: record, in: session, among: sessions)
             guard let self, chatWorkspace == root else { return }
             loadingHostChanges.remove(id)
             chats.update(id) { $0.addHostReview(card) }

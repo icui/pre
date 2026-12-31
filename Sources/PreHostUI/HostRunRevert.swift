@@ -5,17 +5,16 @@ import PreWorkspaceUI
 import SwiftUI
 
 extension HostWorktreeSource {
-    /// What reverting `changes` would do to the files in `worktree`, or in the synced folder without one.
-    func revertPlans(for changes: [RunFileChange], in worktree: String?) async throws -> [RunRevertPlan] {
+    /// What reverting `changes` would do to the files in the worktree of `branch`.
+    func revertPlans(for changes: [RunFileChange], inBranch branch: String) async throws -> [RunRevertPlan] {
         try await connected { connection in
-            let id = try await revertFolder(worktree, over: connection)
             var plans: [RunRevertPlan] = []
             for change in changes {
                 guard change.hasDiff else {
                     plans.append(RunRevertPlan(change: change, current: nil))
                     continue
                 }
-                switch try await connection.readForRevert(change.path, in: id) {
+                switch try await connection.readForRevert(change.path, inBranch: branch) {
                 case .missing: plans.append(RunRevertPlan(change: change, current: nil))
                 case .unavailable(let reason): plans.append(RunRevertPlan(path: change.path, unavailable: reason))
                 case .contents(let data):
@@ -32,9 +31,8 @@ extension HostWorktreeSource {
     }
 
     /// Writes the planned reverts on the host, and says which files are now reverted and what went wrong with others.
-    func revert(_ plans: [RunRevertPlan], choices: [String: [MergeSide]], in worktree: String?) async throws -> (reverted: [String], failures: [String]) {
+    func revert(_ plans: [RunRevertPlan], choices: [String: [MergeSide]], inBranch branch: String) async throws -> (reverted: [String], failures: [String]) {
         try await connected { connection in
-            let id = try await revertFolder(worktree, over: connection)
             var reverted: [String] = [], failures: [String] = []
             for plan in plans {
                 if plan.status == .alreadyReverted { reverted.append(plan.path) }
@@ -47,7 +45,7 @@ extension HostWorktreeSource {
                     continue
                 }
                 do {
-                    try await connection.revertFile(plan.path, in: id, from: plan.current.map { Data($0.utf8) }, to: contents)
+                    try await connection.revertFile(plan.path, inBranch: branch, from: plan.current.map { Data($0.utf8) }, to: contents)
                     reverted.append(plan.path)
                 } catch HostConnectionError.failure(.folderHeld) {
                     failures.append("\(plan.path): An agent is editing files there. Try again when it’s done.")
@@ -64,27 +62,21 @@ extension HostWorktreeSource {
         }
     }
 
-    private func revertFolder(_ worktree: String?, over connection: HostConnection) async throws -> String {
-        if let worktree { return worktree }
-        guard let folder = try await connection.worktrees().first(where: \.isSyncedFolder) else {
-            throw GitSnapshot.Failure.refused("There’s no synced copy on \(place).")
-        }
-        return folder.id
-    }
 }
 
 public extension RemoteChatCoordinator {
-    private func revertSource(_ session: ChatSession) throws -> (source: HostWorktreeSource, host: ExecutionHostProfile) {
+    private func revertSource(_ session: ChatSession) throws -> (source: HostWorktreeSource, host: ExecutionHostProfile, branch: String) {
         guard let root = chatRoot, let hosts = chatHosts, let project = HostProjectIDs.known(for: root),
-              let host = hosts.list.hosts.first(where: { $0.id == session.place?.host.hostID }) else {
+              let host = hosts.list.hosts.first(where: { $0.id == session.place?.host.hostID }), let branch = session.place?.branch else {
             throw GitSnapshot.Failure.refused("The host this chat ran on is no longer set up on this device.")
         }
-        return (HostWorktreeSource(host: host, backend: hosts.backend) { project }, host)
+        return (HostWorktreeSource(host: host, backend: hosts.backend) { project }, host, branch)
     }
 
     fileprivate func planHostRevert(_ changes: [RunFileChange], in id: String) async throws -> [RunRevertPlan] {
         guard let session = chats.session(id) else { return [] }
-        return try await revertSource(session).source.revertPlans(for: changes, in: session.place?.worktree?.id)
+        let (source, _, branch) = try revertSource(session)
+        return try await source.revertPlans(for: changes, inBranch: branch)
     }
 
     /// Reverts on the host, marks the files on the card and notes the result in the chat.
@@ -94,8 +86,8 @@ public extension RemoteChatCoordinator {
         Task {
             var notices: [String] = [], reverted: [String] = []
             do {
-                let (source, host) = try revertSource(session)
-                let result = try await source.revert(plans, choices: choices, in: session.place?.worktree?.id)
+                let (source, host, branch) = try revertSource(session)
+                let result = try await source.revert(plans, choices: choices, inBranch: branch)
                 reverted = result.reverted
                 if !reverted.isEmpty {
                     notices.append("Reverted \(reverted.count == 1 ? reverted[0] : "\(reverted.count) files") on \(name) to before the run.")

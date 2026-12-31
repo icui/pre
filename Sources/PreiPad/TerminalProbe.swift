@@ -78,15 +78,12 @@ enum TerminalProbe {
             hosts.add(host)
             try hosts.backend.trust(await hosts.backend.fetchHostKey(host))
             guard let root = model.workspace?.root else { return }
-            if !model.hasGitDirectory { try EmbeddedGitTransfer.initialize(root) }
+            try RemoteBuildProbe.createRepository(root)
+            model.refreshGit()
             model.chooseRunHost(host.id)
-            model.newHostTerminal(on: host)
-            for _ in 0..<200 where model.hostSync?.review == nil { try await Task.sleep(for: .milliseconds(100)) }
-            guard let review = model.hostSync?.review, case .approve(let preview, _) = review.kind else { return }
-            review.selected = Set(preview.untracked)
-            review.folder = review.asksForLocation ? "~" : "~/pre-ipad-probe"
-            review.folderName = "pre-ipad-probe"
-            review.finish(true)
+            model.newHostTerminal(on: host, asPopup: false)
+            for _ in 0..<200 where model.hostBranches?.review == nil { try await Task.sleep(for: .milliseconds(100)) }
+            RemoteBuildProbe.acceptFolder(model)
             #endif
         case "type":
             model.hostTerminals.values.first?.remote.send(Data((words[1] + "\n").utf8))
@@ -100,7 +97,7 @@ enum TerminalProbe {
         case "close": if let id = model.terminals.sessions.first?.id { model.closeEntry(id) }
         case "new":
             model.terminalAlert = nil
-            if let host = hosts.list.hosts.first { model.newHostTerminal(on: host) }
+            if let host = hosts.list.hosts.first { model.newHostTerminal(on: host, asPopup: false) }
         case "show": if let entry = model.terminals.sessions.first?.entry { model.open(entry) }
         case "minimize": if let pane = model.area.layout.focusedPane { model.minimizePane(pane) }
         case "closePane": model.perform(.close)

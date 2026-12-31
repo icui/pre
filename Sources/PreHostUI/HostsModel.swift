@@ -77,19 +77,6 @@ public final class HostsModel: ObservableObject {
         return session
     }
 
-    /// Where new synced folders go on this host. Existing ones stay where they are.
-    public func syncedFolders(on id: UUID) -> String? { list.hosts.first { $0.id == id }?.syncedFolders }
-
-    /// What to offer on a host that has no location yet: the one last set up on another host.
-    var suggestedSyncedFolders: String? { list.hosts.compactMap(\.syncedFolders).last }
-
-    public func setSyncedFolders(_ folder: String?, on id: UUID) {
-        guard let index = list.hosts.firstIndex(where: { $0.id == id }), list.hosts[index].syncedFolders != folder else { return }
-        list.hosts[index].syncedFolders = folder
-        sessions[id]?.profile = list.hosts[index]
-        save()
-    }
-
     public func add(_ profile: ExecutionHostProfile) {
         list.hosts.append(profile)
         save()
@@ -107,23 +94,13 @@ public final class HostsModel: ObservableObject {
         wakes.send()
     }
 
-    // Terminals have their own connections, independent of the session in Settings.
-    private let terminals = NSHashTable<RemoteTerminal>.weakObjects()
-
-    func hasAttachedTerminal(on host: UUID) -> Bool {
-        terminals.allObjects.contains {
-            $0.record.hostID == host && $0.record.place == .syncedFolder && $0.state == .attached
-        }
-    }
-
-    /// This device's end of a host terminal, reaching the host as it's set up in Settings now.
+    /// This device's end of a host terminal, with a connection of its own, reaching the host as it's set up in Settings now.
     public func terminal(_ record: HostTerminalRecord, initial: HostConnection? = nil) -> RemoteTerminal {
         let terminal = RemoteTerminal(record, initial: initial) { [weak self] in
             guard let self, let host = list.hosts.first(where: { $0.id == record.hostID }) else { throw RemoteTerminal.HostRemoved() }
             return try await backend.open(host, workspace: record.run.worktree.workspace) { _ in }
         }
         terminal.wakes = wakes.sink { [weak terminal] in terminal?.noteWake() }
-        terminals.add(terminal)
         return terminal
     }
 

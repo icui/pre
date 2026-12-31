@@ -1,26 +1,6 @@
 @testable import EditorCore
 import Foundation
 
-/// The parts of a repository that sending it or running a copy must not change.
-struct RepositoryState: Equatable {
-    let head: String
-    let branch: String
-    /// Digest of the staged entries, so a stat-only index refresh doesn't count.
-    let index: String
-    /// Digest of local branches, tags, remote-tracking branches and remote configuration.
-    let refs: String
-
-    init(_ root: URL) async throws {
-        head = (try? await GitSnapshot.git(["rev-parse", "--verify", "HEAD"], in: root)) ?? ""
-        branch = (try? await GitSnapshot.git(["symbolic-ref", "-q", "HEAD"], in: root)) ?? "(detached)"
-        index = GitSnapshot.digest(try await GitSnapshot.gitData(["ls-files", "--stage", "-z"], in: root))
-        let refs = try await GitSnapshot.gitData(["for-each-ref", "--format=%(refname) %(objectname)",
-                                                  "refs/heads", "refs/tags", "refs/remotes"], in: root)
-        let remotes = (try? await GitSnapshot.gitData(["config", "--get-regexp", "^(remote|branch)\\."], in: root)) ?? Data()
-        self.refs = GitSnapshot.digest(refs + remotes)
-    }
-}
-
 extension SSHDestination {
     /// A known-hosts file for this Mac made from its own `/etc/ssh` host keys, which is how a
     /// localhost connection verifies the server without trusting the first answer.

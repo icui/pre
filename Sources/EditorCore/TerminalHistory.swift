@@ -14,12 +14,12 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public let output: String
     public let hostID: UUID?
     public let hostName: String?
-    public let hostPlace: HostPlace?
-    public let hostWorktree: ChosenWorktree?
+    /// The branch whose worktree on the host it was in, or nil in another folder there.
+    public let hostBranch: String?
 
     public init(id: String = TerminalHistory.idPrefix + UUID().uuidString, title: String, command: String?, shell: String, directory: URL, started: Date,
                 closed: Date = Date(), exitCode: Int32?, buffer: Data,
-                hostID: UUID? = nil, hostName: String? = nil, hostPlace: HostPlace? = nil, hostWorktree: ChosenWorktree? = nil) {
+                hostID: UUID? = nil, hostName: String? = nil, hostBranch: String? = nil) {
         self.id = id
         self.title = title
         self.command = command
@@ -32,8 +32,7 @@ public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
         output = String(decoding: tail, as: UTF8.self)
         self.hostID = hostID
         self.hostName = hostName
-        self.hostPlace = hostPlace
-        self.hostWorktree = hostWorktree
+        self.hostBranch = hostBranch
     }
 
     public var entry: SmartEntry {

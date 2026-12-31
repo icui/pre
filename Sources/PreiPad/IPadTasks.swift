@@ -28,7 +28,6 @@ struct IPadTaskRequest {
 /// A decision or notice about starting or closing a task.
 enum IPadTaskPrompt: Identifiable {
     case approve(IPadTaskApproval)
-    case includeDrafts(IPadTaskApproval, count: Int)
     case needsHost(TaskDefinition)
     case unconfirmedStop(HostTaskRecord)
     /// Closing the entry of a running task.
@@ -37,7 +36,6 @@ enum IPadTaskPrompt: Identifiable {
     var id: String {
         switch self {
         case .approve(let approval): "approve:" + approval.task.label
-        case .includeDrafts(let approval, _): "drafts:" + approval.task.label
         case .needsHost(let task): "host:" + task.label
         case .unconfirmedStop(let record): "stop:" + record.id.description
         case .closeRunning(let id, _): "close:" + id
@@ -63,8 +61,6 @@ struct IPadTaskApproval {
     let workspaceRoot: URL
     /// The entry a Rerun reuses.
     let entryID: SmartEntry.ID?
-    /// Whether unsaved edits are sent (nil = ask if there are any).
-    var includeDrafts: Bool?
 }
 
 /// `-PreiPadTaskFixture <path>` (simulator checks only, see docs/TEMPORARY.md): replays a
@@ -226,10 +222,6 @@ extension IPadModel {
             taskPrompt = .needsHost(task)
             return
         }
-        if let problem = runProblem(place) {
-            message = "Couldn’t run “\(task.label)”: \(problem)"
-            return
-        }
         let resolved: ResolvedTaskLaunch
         do {
             resolved = try TaskResolver.resolve(task, variables: taskVariables(root: root),
@@ -286,12 +278,6 @@ extension IPadModel {
         launch(approval)
     }
 
-    func confirmDrafts(_ approval: IPadTaskApproval, include: Bool) {
-        var updated = approval
-        updated.includeDrafts = include
-        launch(updated)
-    }
-
     private func launch(_ approval: IPadTaskApproval) {
         if let runner = taskRunner {
             launchWithFixtureRunner(approval, runner: runner)
@@ -329,7 +315,7 @@ extension IPadModel {
     private func launchRemotely(_ approval: IPadTaskApproval) {
         #if canImport(PreGit)
         guard case .remote(let hostID, _) = approval.host,
-              let hostsModel = hosts, let hostSync,
+              let hostsModel = hosts, let hostBranches,
               let profile = hostsModel.list.hosts.first(where: { $0.id == hostID }) else {
             message = "\(approval.host.displayName) is no longer in Settings › Hosts. To run “\(approval.task.label)” on another host, choose the host with the location button, then the task in ⋯ › Tasks."
             return
@@ -347,20 +333,12 @@ extension IPadModel {
             var connection: HostConnection?
             var pending: TaskRun?
             do {
-                let repoRoot = try? await Task.detached { try EmbeddedGitTransfer.repositoryRoot(workspaceRoot) }.value
-                guard self.isConnected else { return }
-                let unsaved = approval.includeDrafts == false || approval.place.worktree != nil ? [:] : self.unsavedDrafts(in: repoRoot ?? workspaceRoot)
-                if approval.includeDrafts == nil, !unsaved.isEmpty {
-                    self.taskPrompt = .includeDrafts(approval, count: unsaved.count)
-                    return
-                }
                 let run = self.showStartingRemoteRun(approval, on: profile)
                 pending = run
                 // From here the entry itself says it's running.
                 if let rerunID { self.startingRemoteReruns.remove(rerunID) }
-                let ready = try await hostSync.ready(for: workspaceRoot, on: profile, worktree: approval.place.worktree,
-                                                     purpose: .task(approval.task.label), drafts: unsaved,
-                                                     isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
+                let ready = try await hostBranches.prepare(on: profile, for: .task(approval.task.label), self.hostBranchContext(),
+                                                           isWanted: { [weak self] in self?.taskRuns.entry(for: run.runID)?.isRunning == true })
                 let open = ready.connection
                 connection = open
                 if self.git == nil { self.refreshGit() }
@@ -370,8 +348,8 @@ extension IPadModel {
                 let spec = try TaskResolver.remoteSpec(approval.task, variables: variables,
                                                        repositoryRoot: ready.root, remoteWorktreePath: ready.path)
                 let record = try await RemoteTask.start(
-                    in: ready.worktree, chosen: approval.place.worktree, path: ready.path, spec: spec, command: approval.resolved.displayCommand,
-                    host: profile, baselineSnapshot: ready.baseline?.snapshot, hostFiles: ready.hostFiles, over: open
+                    in: ready.worktree, branch: ready.branch, path: ready.path, spec: spec, command: approval.resolved.displayCommand,
+                    host: profile, baselineSnapshot: ready.commit, hostFiles: ready.hostFiles, over: open
                 )
                 if self.isConnected, self.taskRuns.entry(for: run.runID)?.isRunning != true {
                     return await open.abandon(record.run.id)
@@ -382,8 +360,7 @@ extension IPadModel {
                 self.attachRemoteTask(record, task: approval.task, resolved: approval.resolved,
                                       repoRoot: ready.root, workspaceRoot: workspaceRoot,
                                       reusingEntryID: run.id, initial: open, opensPane: false)
-                // It runs in the folder as it was.
-                if ready.baseline == nil, let entry = self.taskRuns.entry(for: record.run.id) { self.remoteTasks[entry.id]?.notice = ready.notice }
+                if ready.notice != nil, let entry = self.taskRuns.entry(for: record.run.id) { self.remoteTasks[entry.id]?.notice = ready.notice }
             } catch {
                 connection?.close()
                 let message = "Couldn’t run “\(approval.task.label)”: \(error.localizedDescription)"
@@ -391,7 +368,7 @@ extension IPadModel {
                 // Closed, or stopped and run again.
                 guard self.taskRuns.entry(for: pending.runID) != nil else { return }
                 self.startingRemoteRuns[pending.id] = nil
-                if HostSync.isDeclined(error) {
+                if HostBranchSync.isDeclined(error) {
                     // They were just told what's in the way.
                     self.taskRuns.markStopped(pending.runID)
                 } else if self.taskRuns.entry(for: pending.runID)?.isRunning == true {
@@ -410,7 +387,7 @@ extension IPadModel {
     private func showStartingRemoteRun(_ approval: IPadTaskApproval, on host: ExecutionHostProfile) -> TaskRun {
         let task = approval.task, resolved = approval.resolved
         let runID = ProcessRunID()
-        let taskHost = TaskHost.remote(id: host.id, name: host.name)
+        let taskHost = TaskHost.remote(id: host.id, name: host.name), branch = git?.checkedOutBranch
         let configuredID = SmartEntry.configuredTaskID(label: task.label)
         var target = approval.entryID ?? (task.source == .workspace && configuredTask(for: configuredID) != nil ? configuredID : nil)
         if let id = target {
@@ -425,9 +402,9 @@ extension IPadModel {
             } else if !SmartEntry.isConfiguredTaskID(id) { target = nil }
         }
         let run = target.flatMap {
-            taskRuns.prepareRerun($0, runID: runID, host: taskHost, worktree: approval.place.worktree, task: task,
+            taskRuns.prepareRerun($0, runID: runID, host: taskHost, branch: branch, task: task,
                                   resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
-        } ?? taskRuns.add(id: target, runID: runID, host: taskHost, worktree: approval.place.worktree, task: task,
+        } ?? taskRuns.add(id: target, runID: runID, host: taskHost, branch: branch, task: task,
                           resolvedCommand: resolved.displayCommand, workingDirectory: resolved.workingDirectory)
         problems.resetRun(run.id)
         taskOutputs[runID] = TaskRunOutput(runID: runID, entryID: run.id, taskLabel: run.title,
@@ -487,19 +464,19 @@ extension IPadModel {
             taskOutputs[existing.runID] = nil
             problems.resetRun(reuse)
             run = taskRuns.prepareRerun(
-                reuse, runID: runID, host: host, worktree: record.worktree, task: task,
+                reuse, runID: runID, host: host, branch: record.branch, task: task,
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 baselineSnapshot: record.baselineSnapshot, hostFiles: record.hostFiles
             )
         } else if let reuse, taskRuns.run(reuse) == nil, SmartEntry.isConfiguredTaskID(reuse) {
             run = taskRuns.add(
-                id: reuse, runID: runID, host: host, worktree: record.worktree, task: task,
+                id: reuse, runID: runID, host: host, branch: record.branch, task: task,
                 resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
                 baselineSnapshot: record.baselineSnapshot, hostFiles: record.hostFiles
             )
         }
         let started = run ?? taskRuns.add(
-            runID: runID, host: host, worktree: record.worktree, task: task,
+            runID: runID, host: host, branch: record.branch, task: task,
             resolvedCommand: record.command, workingDirectory: resolved.workingDirectory,
             baselineSnapshot: record.baselineSnapshot, hostFiles: record.hostFiles
         )
@@ -524,7 +501,7 @@ extension IPadModel {
         }
         remote.onEvent = { [weak self] event in
             self?.receiveTaskEvent(event, runID: runID)
-            if case .finished = event { self?.noteHostWorkEnded(on: record.hostID, in: record.worktree) }
+            if case .finished = event { self?.noteHostWorkEnded(on: record.hostID) }
         }
         remote.attach()
     }
@@ -593,11 +570,6 @@ extension IPadModel {
     }
 
     func openTaskProblem(_ problem: TaskProblem, placement: LinkPlacement = .automatic) {
-        // A run in a worktree names files there, which aren't the ones here.
-        if let run = taskRuns.run(problem.taskRunID), let worktree = run.worktree, let root = git?.root,
-           let path = FileNode.relativePath(of: FileNode.canonical(problem.fileURL), from: FileNode.canonical(root)) {
-            return openWorktreeFile(path, line: problem.line, in: worktree, on: run.host.hostID)
-        }
         guard let run = taskRuns.run(problem.taskRunID) else {
             openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
             return
@@ -669,7 +641,6 @@ extension IPadModel {
     /// Opens a reported location at its line, from task output, Problems or chat links.
     func openProblem(_ url: URL, line: Int, column: Int?, placement: LinkPlacement = .automatic) {
         previews.remove(url)
-        hostModes[entry(for: url, isDirectory: false).id] = nil
         searchTarget = (url, SearchMatch(line: line, column: column ?? 1, utf16Length: 0,
                                          previewText: "", previewMatchStart: 0, previewMatchLength: 0))
         openLink(entry(for: url, isDirectory: false), placement: placement)

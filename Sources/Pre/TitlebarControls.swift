@@ -64,8 +64,8 @@ struct TitlebarSideControls: View {
                 }
             }
         case .host:
-            if let root = model.git?.root ?? model.mainFolder {
-                MacRunLocationControl(model: model, root: root, showsName: hostName)
+            if model.mainFolder != nil {
+                MacRunLocationControl(model: model, showsName: hostName)
             }
         case .pullRequest:
             if model.git != nil, let pr = model.gitHub.pullRequest, pr.state == .open {
@@ -113,35 +113,30 @@ private struct MacBranchControl: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges,
+        TitlebarBranchControl(repo: repo,
                               worktrees: .init(open: { model.openWorktree($0, openWindow: openWindow) },
                                                manage: { model.open(repo.worktreesEntry) }),
                               switchBranch: { model.switchBranch($0) },
                               newBranch: { model.newBranch() },
                               openChanges: { model.open(repo.changes) })
-        .beforeBranchSwitch { await model.shouldCheckOut($0) }
     }
 }
 
 private struct MacRunLocationControl: View {
     @ObservedObject var model: WorkspaceWindowModel
-    let root: URL
     let showsName: Bool
     /// Observed for removed hosts and their current names.
     @ObservedObject private var hosts = ExecutionHostsModel.shared
 
-    init(model: WorkspaceWindowModel, root: URL, showsName: Bool) {
+    init(model: WorkspaceWindowModel, showsName: Bool) {
         self.model = model
-        self.root = root
         self.showsName = showsName
     }
 
     var body: some View {
-        let place = model.runDestinationPreference, host = place.host
-        let name = hosts.list.hosts.first { $0.id == host.hostID }?.name ?? host.displayName
-        RunLocationControl(sync: model.hostSync, root: root,
-                           name: place.worktree.map { "\(name) · \($0.branch)" } ?? name,
-                           isLocal: host == .thisMac, isWorktree: place.worktree != nil, problem: model.runHostProblem(host), showsName: showsName) {
+        let host = model.runDestinationPreference.host
+        HostBranchLocationButton(sync: model.hostBranches, host: hosts.list.hosts.first { $0.id == host.hostID },
+                                 problem: model.runHostProblem(host), showsName: showsName) {
             MacRunLocationMenu(window: model)
         }
     }

@@ -474,7 +474,7 @@ enum LayoutFixture {
             buffer: Data("$ swift build\nBuilding for debugging...\nBuild complete! (2.14s)\n".utf8),
             hostID: UUID(),
             hostName: "nuc",
-            hostPlace: .syncedFolder
+            hostBranch: "main"
         )
         let testTerminal = TerminalHistory(
             id: testID,
@@ -487,8 +487,7 @@ enum LayoutFixture {
             exitCode: 1,
             buffer: Data("$ swift test\nTest run failed with 1 error.\n".utf8),
             hostID: UUID(),
-            hostName: "mac",
-            hostPlace: .hostFolder
+            hostName: "mac"
         )
         model.updateTerminalHistory(adding: testTerminal)
         model.updateTerminalHistory(adding: buildTerminal)

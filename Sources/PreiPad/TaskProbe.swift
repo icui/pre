@@ -103,7 +103,6 @@ enum TaskProbe {
     private static func snapshot(_ step: String, _ model: IPadModel) -> Snapshot {
         let prompt: String? = switch model.taskPrompt {
         case .approve(let approval)?: "approve \(approval.task.label) on \(approval.host.displayName): \(approval.resolved.displayCommand)"
-        case .includeDrafts(let approval, let count)?: "include \(count) drafts for \(approval.task.label)"
         case .unconfirmedStop(let record)?: "unconfirmed stop for \(record.label)"
         case .closeRunning(_, let label)?: "close running \(label)"
         case .needsHost(let task)?: "needs host for \(task.label)"
@@ -140,13 +139,13 @@ enum TaskProbe {
 }
 
 /// `-PreiPadBuildProbe YES` (simulator checks only, see docs/TEMPORARY.md), driven by
-/// `scripts/verify-ipad-build.sh`: runs commands written to
+/// `scripts/verify-ipad-build.sh` and `scripts/verify-ipad-worktrees.sh`: runs commands written to
 /// `Library/Application Support/HostProbe/build-command.txt` through the same model calls as the
-/// task controls (`setup <host> <user> <port>`, `run <label>`, `approve`, `open_problem`,
-/// `confirm_stale`, `rerun <label>`, `stop <label>`, `sync`, `accept [path]`, `decline`,
-/// `remove_hosts`), and writes state to `build.json`. `scripts/verify-ipad-worktrees.sh` also uses
-/// `new_worktree`, `choose [branch]`, `delete <branch>`, `clean <branch>`, `remove_idle`, `answer yes|no`,
-/// `commit <branch> <message>`, `merge|merge_delete|update|cancel_merge <branch>`, `terminal`, `close_terminals`, `refresh`, `changes_pane`, `open|diff <branch> <path>`, `refresh_section <branch>`, `dismiss`.
+/// buttons and writes state to `build.json`. Commands: `setup <host> <user> <port>`, `run <label>`, `approve`, `open_problem`,
+/// `confirm_stale`, `rerun <label>`, `stop <label>`; for a sheet, `accept` (the first host folder is ~/pre-ipad-probe),
+/// `choose <answer> [message]` and `decline`; for a question, `answer yes|other|no`; `switch|new_branch|delete_branch|merge_branch <branch>`;
+/// on a host, `commit <branch> <message>`, `pull|clean|delete|cancel_merge <branch>`, `open|diff <branch> <path>`, `manage`, `terminal`,
+/// `close_terminals`, `refresh`, `new_chat`, `start_chat <text>`; and `changes_pane [branch of a chat]`, `dismiss`, `refresh_files`, `remove_hosts`.
 @MainActor
 enum RemoteBuildProbe {
     struct Status: Encodable {
@@ -154,9 +153,11 @@ enum RemoteBuildProbe {
             var entry: String
             var runID: String
             var host: String
+            var branch: String?
             var state: String
             var remoteState: String?
             var folder: String?
+            var notice: String?
             var output: String
             var problems: [Problem]
         }
@@ -166,54 +167,56 @@ enum RemoteBuildProbe {
             var isStale: Bool
             var message: String
         }
-        var runs: [Run]
-        var prompt: String?
-        var stalePrompt: String?
         struct Worktree: Encodable {
             var branch: String
             var path: String
             var changed: Int?
-            var newCommits: Int
-            var isElsewhere: Bool
-            /// nil without a merge in progress.
+            var head: String?
+            /// How its branch stands to the one here.
+            var relation: String?
+            var operation: String?
             var conflicts: [String]?
-            var isCommitting: Bool
-            var added: [String]?
-            var staging: [String]?
-            var output: String?
-            var message: String?
+            var inUse: Bool
+            var problem: String?
+            /// The files its section in Changes lists, and why its last commit failed.
+            var files: [String]?
+            var failure: String?
         }
-        /// Where runs go, as the toolbar names it.
+        struct Chat: Encodable {
+            var title: String
+            var place: String?
+            var draft: String?
+        }
+        struct Managed: Encodable {
+            var branch: String
+            var state: String
+            var isUnused: Bool
+            var size: Int64?
+        }
+        var runs: [Run]
+        var prompt: String?
+        var stalePrompt: String?
         var place: String?
+        var branch: String?
+        var branches: [String]
         var worktrees: [Worktree]
-        /// A message written in a chat but not sent, and the chat's worktree.
-        var chatDraft: String?
-        var chatPlace: String?
-        var hasIdle: Bool
-        /// The question, notice or problem about a worktree, and why the last commit wasn't made.
+        var chats: [Chat]
+        /// The sheet on screen, the question, and the notice.
+        var review: String?
+        var reviewProblem: String?
         var question: String?
         var notice: String?
-        var worktreeProblem: String?
+        /// Manage Host Worktrees, while it's open.
+        var managed: [Managed]?
         var terminals: [String]
-        /// What a sync is asking, and the files it names.
-        var review: String?
-        var syncState: String?
         var activeEntry: String?
         var gitHead: String?
         var gitModified: [String]
+        var gitOperation: String?
+        var gitError: String?
         var hostProjectID: String?
+        var changeCount: Int
         var message: String?
-        /// Files changed in the synced copy, a commit there that isn't here yet, and what went wrong.
-        var remote: [String]
-        var hostCommit: String?
-        var hostCommitProblem: String?
-        var hostCommitAdded: [String]?
-        /// Commits made there without Pre that can come here, and why they didn't.
-        var hostOwnCommits: Int?
-        var bringProblem: String?
-        var remoteFailure: String?
-        var isCommitting: Bool
-        var commitMessage: String
         var problem: String?
     }
 
@@ -227,105 +230,77 @@ enum RemoteBuildProbe {
                     try? FileManager.default.removeItem(at: command)
                     do { try await perform(text.trimmingCharacters(in: .newlines), model, hosts) } catch { problem = "\(error)" }
                 }
-                let runs = model.taskRuns.runs.map { run in
-                    let output = model.taskOutputs[run.runID]?.text ?? ""
-                    let probs = model.problems.problems(for: run.id).map {
-                        Status.Problem(path: $0.displayPath, line: $0.line, isStale: $0.isStale, message: $0.message)
-                    }
-                    return Status.Run(
-                        entry: run.id,
-                        runID: run.runID.description,
-                        host: run.host.displayName,
-                        state: "\(run.state)",
-                        remoteState: model.remoteTaskStates[run.id].map { "\($0)" },
-                        folder: model.remoteTasks[run.id]?.record.worktreePath,
-                        output: output,
-                        problems: probs
-                    )
-                }
-                let prompt: String? = switch model.taskPrompt {
-                case .approve(let a)?: "approve:\(a.task.label)"
-                case .includeDrafts(let a, let c)?: "drafts:\(a.task.label):\(c)"
-                case .needsHost(let t)?: "needsHost:\(t.label)"
-                case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
-                case .closeRunning(_, let l)?: "closeRunning:\(l)"
-                case nil: nil
-                }
-                let stalePrompt = model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line)" }
-                let gitHead = model.git?.status.oid.isEmpty == false ? model.git?.status.oid : nil
-                let gitModified = model.git?.status.changes.map(\.path).sorted() ?? []
-                let hostProjectID: String?
-                if let root = model.workspace?.root, model.hasGitDirectory {
-                    hostProjectID = try? HostProjectIDs.identity(for: root).value.uuidString
-                } else {
-                    hostProjectID = nil
-                }
-                let repo = model.git?.root, chosenHost = model.runHost
-                let listed = repo.flatMap { root in chosenHost.map { model.hostSync?.worktrees(root: root, host: $0.id) ?? [] } } ?? []
-                let waiting = repo.flatMap { root in chosenHost.flatMap { model.hostSync?.hostCommit(root: root, host: $0.id) } }
-                let draft = model.chats.sessions.first { model.chatText[$0.id]?.isEmpty == false }
-                let status = Status(
-                    runs: runs,
-                    prompt: prompt,
-                    stalePrompt: stalePrompt,
-                    place: model.runPlace?.title,
-                    worktrees: listed.map {
-                        .init(branch: $0.branch?.name ?? $0.label, path: $0.path, changed: $0.changedFiles, newCommits: $0.newCommits, isElsewhere: $0.isOnOtherBranch, conflicts: $0.conflicts,
-                              isCommitting: $0.isCommitting, added: $0.branch?.hookAdditions?.files,
-                              staging: model.remoteChanges.worktrees.lists[$0.id]?.entries.map { "\($0.statusCode) \($0.path)" },
-                              output: model.remoteChanges.worktrees.outputs[$0.id], message: model.remoteChanges.worktrees.messages[$0.id])
-                    },
-                    chatDraft: draft.flatMap { model.chatText[$0.id] },
-                    chatPlace: draft?.place?.worktree?.branch,
-                    hasIdle: repo.flatMap { root in chosenHost.map { model.hostSync?.hasIdleFolders(root: root, host: $0.id) ?? false } } ?? false,
-                    question: model.hostSync?.worktreeQuestion.map { "\($0.title) \($0.message)" },
-                    notice: model.hostSync?.worktreeNotice.map { "\($0.title): \($0.message)" },
-                    worktreeProblem: model.hostSync?.worktreeProblem ?? model.remoteChanges.worktrees.failures.values.first,
-                    terminals: model.terminals.sessions.map { "\($0.entry.title)|\($0.entry.detail ?? "")|\($0.host?.path ?? "")" },
-                    review: model.hostSync?.review.map(describe),
-                    syncState: model.hostSync.flatMap { sync in
-                        guard let root = model.workspace?.root, let host = model.runHost else { return nil }
-                        let record = sync.record(root: root, host: host.id)
-                        return (sync.activity[host.id] ?? HostSyncMenu.state(record)) + " changed=\(record.changes?.count ?? 0) held=" + record.held.joined(separator: ",")
-                    },
-                    activeEntry: model.area.activeEntry,
-                    gitHead: gitHead,
-                    gitModified: gitModified,
-                    hostProjectID: hostProjectID,
-                    message: model.message,
-                    remote: (model.remoteChanges.entries.map(\.path) + model.remoteChanges.omitted.map(\.path)).sorted(),
-                    hostCommit: waiting?.made?.commit.value,
-                    hostCommitProblem: waiting?.problem,
-                    hostCommitAdded: waiting?.made?.additions?.files,
-                    hostOwnCommits: repo.flatMap { root in chosenHost.flatMap { model.hostSync?.record(root: root, host: $0.id).changes?.commits?.count } },
-                    bringProblem: model.hostSync?.bringProblem,
-                    remoteFailure: model.remoteChanges.failure,
-                    isCommitting: model.isCommittingRemoteChanges,
-                    commitMessage: chosenHost.flatMap { model.remoteChanges.messages[$0.id] } ?? model.commitMessage,
-                    problem: problem
-                )
                 try? FileManager.default.createDirectory(at: HostProbe.folder, withIntermediateDirectories: true)
-                try? JSONEncoder().encode(status).write(to: HostProbe.folder.appending(path: "build.json"), options: .atomic)
+                try? JSONEncoder().encode(status(model, problem)).write(to: HostProbe.folder.appending(path: "build.json"), options: .atomic)
                 try? await Task.sleep(for: .milliseconds(400))
             }
         }
     }
 
-    private static func describe(_ review: HostSyncReview) -> String {
+    private static func status(_ model: IPadModel, _ problem: String?) -> Status {
+        let runs = model.taskRuns.runs.map { run in
+            Status.Run(entry: run.id, runID: run.runID.description, host: run.host.displayName, branch: run.branch, state: "\(run.state)",
+                       remoteState: model.remoteTaskStates[run.id].map { "\($0)" }, folder: model.remoteTasks[run.id]?.record.worktreePath,
+                       notice: model.remoteTasks[run.id]?.notice, output: model.taskOutputs[run.runID]?.text ?? "",
+                       problems: model.problems.problems(for: run.id).map {
+                           .init(path: $0.displayPath, line: $0.line, isStale: $0.isStale, message: $0.message)
+                       })
+        }
+        let prompt: String? = switch model.taskPrompt {
+        case .approve(let a)?: "approve:\(a.task.label)"
+        case .needsHost(let t)?: "needsHost:\(t.label)"
+        case .unconfirmedStop(let r)?: "unconfirmedStop:\(r.label)"
+        case .closeRunning(_, let l)?: "closeRunning:\(l)"
+        case nil: nil
+        }
+        let sync = model.hostBranches, root = model.git?.root, host = model.runHost
+        var worktrees: [Status.Worktree] = []
+        if let sync, let root, let host {
+            worktrees = sync.worktrees(root: root, host: host.id).map { status in
+                let place = HostBranchPlace(host: host.id, branch: status.branch)
+                return .init(branch: status.branch, path: status.path, changed: status.changedFiles, head: status.head?.value,
+                             relation: sync.standing(of: status.branch, root: root, host: host.id).map { "\($0.relation)" },
+                             operation: status.operation, conflicts: status.conflicts, inUse: status.inUse, problem: status.problem,
+                             files: model.hostChanges.lists[place]?.entries.map(\.path), failure: model.hostChanges.failures[place])
+            }
+        }
+        return Status(
+            runs: runs, prompt: prompt, stalePrompt: model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line)" },
+            place: model.runPlace?.title, branch: model.git?.checkedOutBranch, branches: model.git?.branches ?? [], worktrees: worktrees,
+            chats: model.chats.sessions.map { .init(title: $0.title, place: model.chatPlaceTitle($0), draft: model.chatText[$0.id]) },
+            review: sync?.review.map(describe), reviewProblem: sync?.review?.problem,
+            question: sync?.question.map { "\($0.title) \($0.message)" }, notice: sync?.notice.map { "\($0.title): \($0.message)" },
+            managed: sync?.management.map(managed),
+            terminals: model.terminals.sessions.map { "\($0.entry.title)|\($0.entry.detail ?? "")|\($0.host?.path ?? "")|\($0.starting?.failure ?? "")" },
+            activeEntry: model.area.activeEntry, gitHead: model.git.flatMap { $0.status.oid.isEmpty ? nil : $0.status.oid },
+            gitModified: model.git?.status.changes.map(\.path).sorted() ?? [], gitOperation: model.git?.operation.map { "\($0)" }, gitError: model.gitActionError,
+            hostProjectID: model.hasGitDirectory ? model.workspace.flatMap { try? HostProjectIDs.identity(for: $0.root).value.uuidString } : nil,
+            changeCount: model.remoteChangeCount, message: model.message, problem: problem
+        )
+    }
+
+    private static func managed(_ management: HostWorktreeManagement) -> [Status.Managed] {
+        let entries: [HostWorktreeEntry] = management.sections.flatMap { $0.entries ?? [] }
+        return entries.map { entry in
+            Status.Managed(branch: entry.status.branch, state: entry.states.map(\.rawValue).joined(separator: ", "), isUnused: entry.isUnused, size: entry.status.size)
+        }
+    }
+
+    private static func describe(_ review: HostBranchReview) -> String {
         switch review.kind {
-        case .initialize: "initialize"
-        case .approve(let preview, _): "approve:" + preview.untracked.joined(separator: ",")
-        case .approveCommits(let preview): "approveCommits:" + preview.branch
-        case .files(let files): "files:" + files.joined(separator: ",")
-        case .move(let path, _): "move:" + path
-        case .hostChanges(let changes, _, let isPaused):
-            "hostChanges:" + changes.files.map { $0.path + ($0.isConflict ? "!" : "") }.joined(separator: ",") + (isPaused ? " paused" : "")
+        case .approve(let preview): "approve:" + preview.branch
+        case .hookAdditions(let additions): "hookAdditions:" + additions.files.joined(separator: ",")
+        case .localCommits(let subjects, _, let changes): "localCommits:" + subjects.joined(separator: ",") + (changes.map { " changes=" + $0.entries.map(\.path).joined(separator: ",") } ?? "")
+        case .diverged(let standing, let isHostClean, let canMergeHere): "diverged:\(standing.localCommits.count),\(standing.hostCommits.count) clean=\(isHostClean) here=\(canMergeHere)"
+        case .localEdits(let changes, let problem): "localEdits:" + changes.map(\.path).sorted().joined(separator: ",") + (problem.map { " " + $0 } ?? "")
         }
     }
 
     private static func perform(_ command: String, _ model: IPadModel, _ hosts: HostsModel) async throws {
         let words = command.split(separator: " ", maxSplits: 3).map(String.init)
-        switch words.first {
+        guard let verb = words.first else { return }
+        let sync = model.hostBranches, host = model.runHost, context = model.git.flatMap { model.hostBranchContext($0.root) }
+        switch verb {
         case "setup":
             #if canImport(PreGit)
             let host = ExecutionHostProfile(name: "probe", address: .device(user: words[2], host: words[1], port: Int(words[3]) ?? 22))
@@ -357,130 +332,100 @@ enum RemoteBuildProbe {
             let tasksURL = root.appending(path: ".pre/tasks.json")
             try FileManager.default.createDirectory(at: tasksURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(tasksJSON.utf8).write(to: tasksURL)
-            if !model.hasGitDirectory { try EmbeddedGitTransfer.initialize(root) }
-            try? PreFolder.applyGitSetting(main: root, keepOutOfGit: true)
-            let repo = try GitRepository.open(at: root)
-            try repo.stage(["README.md", "Sources/App.swift", "Notes/todo.txt", "Changes.patch"])
-            if try repo.headCommit() == nil {
-                _ = try repo.commit(message: "initial", author: GitSignature(name: "Probe", email: "probe@pre.local"))
-            }
+            try createRepository(root)
             model.reloadTasks()
             model.refreshGit()
             #endif
-        case "run":
-            let label = words.count > 1 ? words[1] : "Check"
-            if let task = model.tasksCatalog.task(labeled: label) { model.runTask(task) }
-        case "changes": if let host = model.runHost { model.syncNow(on: host, showingChanges: true) }
-        case "retrieve":
-            // Applies one file as the sheet would.
-            #if canImport(PreGit)
-            guard let host = model.runHost, let root = model.workspace?.root, let sync = model.hostSync else { return }
-            await sync.retrieve(root, from: host)
-            guard let retrieval = sync.retrieval else { return }
-            sync.retrieval = nil
-            let latest = try await retrieval.source.changes(retrieval.folder.id, run: nil)
-            let review = try ChangeRetrieval(result: latest, root: root, drafts: [:], key: "probe", position: 0, offersTheirs: true)
-            var applied: [String: String] = [:]
-            try review.apply([words[1]], latest: latest, drafts: [:]) { applied[$0] = $1 }
-            model.refreshContents()
-            await sync.noteRetrieved(applied, for: root, from: host)
-            #endif
+        case "run": if let task = model.tasksCatalog.task(labeled: words.count > 1 ? words[1] : "Check") { model.runTask(task) }
         case "approve":
             if case .approve(let approval)? = model.taskPrompt {
                 model.taskPrompt = nil
                 model.approve(approval)
             }
-        case "open_problem":
-            if let prob = model.problems.all.first {
-                model.openTaskProblem(prob, placement: .pane)
-            }
+        case "open_problem": if let problem = model.problems.all.first { model.openTaskProblem(problem, placement: .pane) }
         case "confirm_stale":
             if let p = model.staleDiagnosticPrompt {
                 model.staleDiagnosticPrompt = nil
                 model.openProblem(p.fileURL, line: p.line, column: p.column, placement: p.placement)
             }
-        case "rerun":
-            let label = words.count > 1 ? words[1] : "Check"
-            let id = SmartEntry.configuredTaskID(label: label)
-            model.rerunTask(id)
-        case "stop":
-            let label = words.count > 1 ? words[1] : "Slow"
-            let id = SmartEntry.configuredTaskID(label: label)
-            model.stopTask(id)
-        case "sync": if let host = model.runHost { model.syncNow(on: host) }
-        case "accept":
-            // `accept` alone agrees, choosing no files; `accept <path>` also chooses that one.
-            model.hostSync?.review?.selected = Set(words.dropFirst())
-            let asksForFolder = switch model.hostSync?.review?.kind { case .approve, .approveCommits: true; default: false }
-            if asksForFolder, let review = model.hostSync?.review {
-                review.folder = review.asksForLocation ? "~" : "~/pre-ipad-probe"
-                review.folderName = "pre-ipad-probe"
-            }
-            model.hostSync?.review?.finish(true)
-        case "decline": model.hostSync?.review?.finish(false)
-        case "new_worktree": if let host = model.runHost { model.newHostWorktree(on: host, asksForName: false) }
+        case "rerun": model.rerunTask(SmartEntry.configuredTaskID(label: words.count > 1 ? words[1] : "Check"))
+        case "stop": model.stopTask(SmartEntry.configuredTaskID(label: words.count > 1 ? words[1] : "Slow"))
+        case "accept": acceptFolder(model)
         case "choose":
-            guard let host = model.runHost, let root = model.git?.root else { return }
-            let worktree = words.count > 1 ? model.hostSync?.worktrees(root: root, host: host.id).first { $0.branch?.name == words[1] } : nil
-            model.chooseRunHost(host.id, worktree: worktree.map { ChosenWorktree(id: $0.id, branch: words[1]) })
-        case "delete", "clean", "commit", "open", "diff", "refresh_section", "merge", "merge_delete", "update", "cancel_merge", "commit_skipping", "cancel_commit", "undo_commit", "keep_commit":
-            guard let host = model.runHost, let root = model.git?.root, let sync = model.hostSync,
-                  let status = sync.worktrees(root: root, host: host.id).first(where: { $0.branch?.name == words[1] }) else { return }
-            switch words[0] {
-            // The question is answered by the next command.
-            case "delete": Task { _ = await sync.deleteWorktree(status, root: root, on: host) }
-            case "clean": Task { await sync.cleanWorktree(status, root: root, on: host) }
-            case "merge", "merge_delete":
-                guard let repo = model.git else { return }
-                Task { await sync.mergeWorktree(status.id, deleting: words[0] == "merge_delete", on: host, context: model.remoteChangesContext(repo)) }
-            case "update": Task { await sync.updateWorktree(status.id, root: root, on: host) }
-            case "cancel_merge": Task { await sync.cancelMerge(status, root: root, on: host) }
-            case "refresh_section": await model.remoteChanges.worktrees.refresh(status.id, sync: sync, root: root, host: host)
-            case "diff": model.openLink(SmartEntry.RemoteDiff(host: host.id, path: words[2], worktree: status.id).entry)
-            case "cancel_commit": Task { await sync.cancelCommit(status.id, root: root, on: host) }
-            case "undo_commit", "keep_commit":
-                guard let additions = status.branch?.hookAdditions else { return }
-                await model.remoteChanges.worktrees.settle(additions, in: status.id, undoing: words[0] == "undo_commit", sync: sync, root: root, host: host)
-            case "commit", "commit_skipping":
-                let changes = model.remoteChanges.worktrees
-                await changes.refresh(status.id, sync: sync, root: root, host: host)
-                changes.messages[status.id] = words[2]
-                changes.skipsHooks = words[0] == "commit" ? [] : [status.id]
-                // Canceled by a later command.
-                Task { await changes.commit(status.id, sync: sync, root: root, host: host) }
-            default: model.openWorktreeFile(words[2], line: 1, in: ChosenWorktree(id: status.id, branch: words[1]), on: host.id)
-            }
-        case "commit_on_host", "bring_host_commit", "bring_commits", "undo_host_commit":
-            guard let repo = model.git, let host = model.runHost, let sync = model.hostSync else { return }
-            let context = model.remoteChangesContext(repo), changes = model.remoteChanges
-            // The question is answered by the next command.
+            let answers: [String: HostBranchReview.Answer] = [
+                "undoCommit": .undoCommit, "keepCommit": .keepCommit, "commitOnHost": .commitOnHost, "runAsItIs": .runAsItIs, "commitAndRun": .commitAndRun,
+                "runCommitted": .runCommitted, "mergeHostIntoLocal": .mergeHostIntoLocal, "mergeLocalIntoHost": .mergeLocalIntoHost, "resetHost": .resetHost
+            ]
+            guard let review = sync?.review, let answer = answers[words[1]] else { return }
+            if words.count > 2 { review.message = words.dropFirst(2).joined(separator: " ") }
+            guard review.offers.contains(answer), review.canChoose(answer) else { throw GitServiceError.failed("\(words[1]) can’t be chosen.") }
+            review.finish(answer)
+        case "decline": sync?.review?.finish(nil)
+        case "answer": sync?.question?.finish(words[1] == "yes" ? .accepted : words[1] == "other" ? .alternative : .declined)
+        case "switch": model.switchBranch(words[1])
+        case "new_branch":
+            model.newBranch()
+            model.newBranchName = words[1]
+            model.confirmCreateBranch()
+        case "delete_branch": model.confirmGitAction(.deleteBranch(name: words[1], force: true))
+        case "merge_branch": model.mergeBranch(words[1])
+        // The questions these ask are answered by the next command.
+        case "pull", "clean", "delete", "cancel_merge", "commit":
+            guard let sync, let host, let context else { return }
+            let branch = words[1], message = words.dropFirst(2).joined(separator: " ")
             Task {
-                switch words[0] {
-                case "commit_on_host": await changes.commitOnHost(context, message: words[1])
-                case "bring_commits":
-                    await changes.bringCommits(context, sync: sync, host: host)
-                case "bring_host_commit": await changes.bringHostCommit(context, sync: sync, host: host)
-                default: await changes.undoHostCommit(context, sync: sync, host: host)
+                switch verb {
+                case "pull": await sync.pull(branch, context, on: host)
+                case "clean": await sync.clean(branch, context, on: host)
+                case "delete": await sync.delete(branch, context, on: host)
+                case "cancel_merge": await sync.cancelMerge(branch, context, on: host)
+                default:
+                    await model.hostChanges.refresh(branch, sync: sync, root: context.root, host: host)
+                    await model.hostChanges.commit(branch, message: message, sync: sync, context: context, host: host)
                 }
             }
-        case "remove_idle":
-            if let host = model.runHost, let root = model.git?.root, let sync = model.hostSync { Task { await sync.removeIdleFolders(root: root, on: host) } }
-        case "answer": model.hostSync?.worktreeQuestion?.finish(words[1] == "yes")
-        case "dismiss":
-            model.hostSync?.worktreeNotice = nil
-            model.hostSync?.worktreeProblem = nil
-            model.hostSync?.bringProblem = nil
-        case "terminal": if let host = model.runHost { model.newHostTerminal(on: host, worktree: model.runWorktree) }
+        case "manage": if let sync, let context { Task { await sync.manage(context) } }
+        case "open": model.openHostFile(words[2], line: 1, in: ChatPlace(host: .remote(id: host?.id ?? UUID(), name: "probe"), branch: words[1]))
+        case "diff": if let host { model.openLink(SmartEntry.HostFile(host: host.id, branch: words[1], path: words[2]).entry) }
+        case "terminal": if let host { model.newHostTerminal(on: host) }
         case "close_terminals": for session in model.terminals.sessions { model.closeEntry(session.id, confirmed: true) }
-        case "refresh": if let host = model.runHost, let root = model.git?.root { await model.hostSync?.refreshWorktrees(root: root, on: host) }
-        case "refresh_git": model.refreshGit()
-        case "changes_pane": if let repo = model.git { model.openLink(repo.changes(remoteCount: model.remoteChangeCount)) }
+        case "refresh": if let host, let context { await sync?.refresh(context, on: host) }
+        case "refresh_files": model.refreshContents()
+        case "new_chat": model.newChat(provider: .claude)
+        case "start_chat":
+            // Fixtures only: with `PreAgentFixturesOnly` no real CLI can start.
+            guard UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly"), let chat = model.chats.sessions.last else { return }
+            model.chatText[chat.id] = words.dropFirst().joined(separator: " ")
+            model.sendChat(chat.id)
+        case "changes_pane": model.showWorkingChanges(of: model.chats.sessions.first { $0.place != nil && $0.place?.branch == words.dropFirst().first }?.place)
+        case "dismiss":
+            sync?.notice = nil
+            sync?.management = nil
+            model.message = nil
         case "remove_hosts":
             for old in hosts.list.hosts { hosts.remove(old.id) }
             model.refreshGit()
-        default:
-            break
+        default: break
         }
     }
+
+    /// Approves the first use of a host, with a folder the script can remove.
+    static func acceptFolder(_ model: IPadModel) {
+        guard let review = model.hostBranches?.review, case .approve = review.kind else { return }
+        review.folder = "~/pre-ipad-probe"
+        review.finish(.approve)
+    }
+
+    #if canImport(PreGit)
+    /// Commits the sample's files, unless it is a repository with commits already.
+    static func createRepository(_ root: URL) throws {
+        let isThere = FileManager.default.fileExists(atPath: root.appending(path: ".git").path)
+        let repo = isThere ? try GitRepository.open(at: root) : try GitRepository.create(at: root, initialBranch: "main")
+        try? PreFolder.applyGitSetting(main: root, keepOutOfGit: true)
+        guard try repo.headCommit() == nil else { return }
+        try repo.stage(["README.md", "Sources/App.swift", "Notes/todo.txt", "Changes.patch"])
+        _ = try repo.commit(message: "initial", author: GitSignature(name: "Probe", email: "probe@pre.local"))
+    }
+    #endif
 }
 #endif

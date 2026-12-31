@@ -23,9 +23,7 @@ public enum GitDiscard {
     }
 
     /// The confirmation text for discarding these changes, or nil when there is nothing to discard.
-    /// `hosts` names those whose synced copies the discard also reaches, and `movable` the one
-    /// among them that Move to would keep the edits on.
-    public static func prompt(for changes: [GitChange], syncedTo hosts: [String] = [], movable: String? = nil) -> Prompt? {
+    public static func prompt(for changes: [GitChange]) -> Prompt? {
         let tracked = changes.filter { !isUntracked($0) && !$0.conflicted && $0.worktree != "." }
         let untracked = changes.filter(isUntracked)
         let all = tracked + untracked
@@ -43,9 +41,6 @@ public enum GitDiscard {
                 ? "The file is untracked and will be moved to the Trash."
                 : "Untracked files will be moved to the Trash.")
         }
-        if !hosts.isEmpty { information.append(syncNote(hosts)) }
-        // Staged files can't be moved to a host.
-        if let movable, !keepsStaged { information.append("To keep the edits on \(movable), use Move to \(movable) instead.") }
         let message = all.count == 1
             ? (untracked.isEmpty ? "Discard changes to “\(name)”?" : "Move “\(name)” to the Trash?")
             : "Discard changes to \(all.count) files?"
@@ -53,14 +48,9 @@ public enum GitDiscard {
         return Prompt(message: message, information: information.joined(separator: " "), confirmTitle: confirm)
     }
 
-    private static func syncNote(_ hosts: [String]) -> String {
-        "The next sync also discards this on \(hosts.formatted(.list(type: .and)))."
-    }
-
-    public static func hunkPrompt(file: String, syncedTo hosts: [String] = []) -> Prompt {
+    public static func hunkPrompt(file: String) -> Prompt {
         Prompt(message: "Discard this change to “\((file as NSString).lastPathComponent)”?",
-               information: "The hunk’s unstaged edits will be removed from the file. Staged changes are kept."
-                   + (hosts.isEmpty ? "" : " " + syncNote(hosts)),
+               information: "The hunk’s unstaged edits will be removed from the file. Staged changes are kept.",
                confirmTitle: "Discard")
     }
 }

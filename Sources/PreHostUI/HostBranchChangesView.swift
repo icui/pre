@@ -35,7 +35,77 @@ public final class HostBranchChanges: ObservableObject {
     public func reset() {
         (lists, problems, failures, outputs, messages) = ([:], [:], [:], [:], [:])
         (contents, omitted, skipsHooks, signsOff, undoMessages) = ([:], [:], [], [], [:])
+        (shownFiles, reads, readOrder) = ([:], [:], [])
     }
+
+    // MARK: Files opened by themselves
+
+    /// Where a link asked to go in a file.
+    public struct ShownFile: Equatable, Sendable {
+        public let line: Int?
+        /// Another click on the same link jumps again.
+        public let request = UUID()
+    }
+
+    @Published public private(set) var shownFiles: [SmartEntry.HostFile: ShownFile] = [:]
+
+    /// Go to a line of a file, reading it again: a running chat may have edited it since.
+    public func show(_ file: SmartEntry.HostFile, line: Int? = nil) {
+        reads[file] = nil
+        shownFiles[file] = ShownFile(line: line)
+    }
+
+    /// A file's contents as they are on the host, uncommitted edits included.
+    struct FileRead: Equatable {
+        /// Nil until the first answer, or when `problem` says why there is none.
+        var text: String?
+        /// A binary file, whole, in place of `text`.
+        var copy: HostFileCopy?
+        /// How much of a binary file has arrived, from 0 to 1.
+        var progress: Double?
+        var isTruncated = false
+        var problem: String?
+        var isLoading = false
+    }
+
+    /// The files read last.
+    @Published private var reads: [SmartEntry.HostFile: FileRead] = [:]
+    private var readOrder: [SmartEntry.HostFile] = []
+    private static let readsKept = 10
+
+    func read(_ file: SmartEntry.HostFile) -> FileRead? { reads[file] }
+    /// The text of an open file, for a chat's context.
+    public func readText(of file: SmartEntry.HostFile) -> String? { reads[file]?.text }
+    /// Where an open binary file was downloaded, if it's still kept.
+    public func readCopy(of file: SmartEntry.HostFile) -> URL? { reads[file]?.copy?.url }
+
+    /// Read `file` from the host again, keeping what was shown meanwhile.
+    func readFile(_ file: SmartEntry.HostFile, sync: HostBranchSync, root: URL, host: ExecutionHostProfile) async {
+        readOrder.removeAll { $0 == file }
+        readOrder.append(file)
+        while readOrder.count > Self.readsKept { reads[readOrder.removeFirst()] = nil }
+        reads[file, default: FileRead()].isLoading = true
+        var result = FileRead()
+        do {
+            if file.isBinaryPreview {
+                let copy = try HostFileCopy(name: (file.path as NSString).lastPathComponent)
+                try await sync.connected(root, host) { try await $0.downloadFile(file.path, inBranch: file.branch, to: copy.url) { reads[file]?.progress = $0 } }
+                result.copy = copy
+            } else {
+                let answer = try await sync.connected(root, host) { try await $0.readFile(file.path, inBranch: file.branch) }
+                result.isTruncated = answer.isTruncated
+                if answer.data.contains(0) { result.problem = "It isn’t a text file." } else { result.text = String(decoding: answer.data, as: UTF8.self) }
+            }
+        } catch { result.problem = error.localizedDescription }
+        // Closed or asked again meanwhile, or the project was left.
+        guard reads[file] != nil else { return }
+        if Task.isCancelled {
+            reads[file]?.isLoading = false
+            reads[file]?.progress = nil
+        } else { reads[file] = result }
+    }
+
+    // MARK: Uncommitted changes
 
     /// Read the list of a branch's files, without their contents.
     public func refresh(_ branch: String, sync: HostBranchSync, root: URL, host: ExecutionHostProfile) async {
@@ -54,6 +124,9 @@ public final class HostBranchChanges: ObservableObject {
             if !Task.isCancelled { problems[place] = error.localizedDescription }
         }
     }
+
+    /// What an open pane last loaded of a file's changes, for a chat's context.
+    public func shownChange(for file: SmartEntry.HostFile) -> RunFileChange? { file.place.flatMap { change(file.path, in: $0) } }
 
     /// Read one file's two versions, as the list has it.
     public func load(_ path: String, in branch: String, sync: HostBranchSync, root: URL, host: ExecutionHostProfile) async {
@@ -106,7 +179,40 @@ public final class HostBranchChanges: ObservableObject {
     }
 }
 
-/// Under the files here: what the branch checked out here has on each host. Only the branch's own files are read. Other branches
+/// Adds what hosts have to the list of files here, and checks every host while it's shown.
+public struct HostWorkingChanges<Content: View>: View {
+    private struct Key: Hashable {
+        let root: URL
+        let branch: String?
+        let commit: String
+        let shown: HostBranchPlace?
+    }
+
+    @ObservedObject private var sync: HostBranchSync
+    private let context: HostBranchContext
+    private let commit: String
+    private let section: HostBranchChangesView
+    private let content: (Bool, HostBranchChangesView) -> Content
+
+    /// `branch` is the one checked out here, at `commit`. `content` gets whether there's anything from hosts to show.
+    public init(sync: HostBranchSync, state: HostBranchChanges, context: HostBranchContext, branch: String?, commit: String, shortcutEnabled: Bool = true,
+                openDiff: @escaping (SmartEntry, LinkPlacement) -> Void, switchBranch: @escaping (String) -> Void,
+                @ViewBuilder content: @escaping (Bool, HostBranchChangesView) -> Content) {
+        self.sync = sync
+        self.context = context
+        self.commit = commit
+        self.content = content
+        section = HostBranchChangesView(sync: sync, state: state, context: context, branch: branch, shortcutEnabled: shortcutEnabled, openDiff: openDiff, switchBranch: switchBranch)
+    }
+
+    public var body: some View {
+        content(section.isShown, section)
+            .task(id: Key(root: context.root, branch: section.branch, commit: commit, shown: sync.shown)) { await sync.refreshAll(context) }
+    }
+}
+
+/// Under the files here: what the branch checked out here has on each host, and the branch of the chat this was opened from. Only
+/// their files are read. Other branches
 /// with uncommitted edits are named.
 public struct HostBranchChangesView: View {
     @ObservedObject var sync: HostBranchSync
@@ -131,10 +237,14 @@ public struct HostBranchChangesView: View {
 
     public var body: some View {
         ForEach(sync.hosts.list.hosts) { host in
+            if let status = shownStatus(host.id) {
+                HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
+            }
             if let branch, let status = sync.status(of: branch, root: context.root, host: host.id), hasNews(status, host.id) {
                 HostBranchSection(sync: sync, state: state, context: context, host: host, status: status, shortcutEnabled: shortcutEnabled, openDiff: openDiff)
             }
-            let others = sync.otherEditedBranches(besides: branch ?? "", root: context.root, host: host.id)
+            let shown = shownStatus(host.id)?.branch
+            let others = sync.otherEditedBranches(besides: branch ?? "", root: context.root, host: host.id).filter { $0.branch != shown }
             if !others.isEmpty {
                 Section {
                     ForEach(others) { other in
@@ -150,6 +260,20 @@ public struct HostBranchChangesView: View {
                 } header: { Text("Also Uncommitted on \(host.name)") }
             }
         }
+    }
+
+    /// Whether any host has a section.
+    var isShown: Bool {
+        sync.hosts.list.hosts.contains { host in
+            branch.flatMap { sync.status(of: $0, root: context.root, host: host.id) }.map { hasNews($0, host.id) } == true
+                || shownStatus(host.id) != nil || !sync.otherEditedBranches(besides: branch ?? "", root: context.root, host: host.id).isEmpty
+        }
+    }
+
+    /// The chat's branch on its host, unless it's checked out here.
+    private func shownStatus(_ host: UUID) -> BranchWorktreeStatus? {
+        guard let shown = sync.shown, shown.host == host, shown.branch != branch else { return nil }
+        return sync.status(of: shown.branch, root: context.root, host: host)
     }
 
     /// Something to commit or combine, or that needs a look.
@@ -330,7 +454,7 @@ private struct HostBranchSection: View {
     }
 
     private func row(_ entry: HostChangeList.Entry) -> some View {
-        let diff = SmartEntry.HostBranchFile(place, path: entry.path).entry
+        let diff = SmartEntry.HostFile(place, path: entry.path).entry
         return Button { openDiff(diff, .forClick) } label: {
             HStack(spacing: 6) {
                 GitStatusLabel(code: entry.statusCode)
@@ -375,106 +499,5 @@ private struct HostBranchSection: View {
         Binding(get: { state[keyPath: places].contains(place) }, set: {
             if $0 { state[keyPath: places].insert(place) } else { state[keyPath: places].remove(place) }
         })
-    }
-}
-
-public extension SmartEntry {
-    /// An uncommitted file in a branch's worktree on a host.
-    struct HostBranchFile: Equatable {
-        public let place: HostBranchPlace
-        public let path: String
-
-        public init(_ place: HostBranchPlace, path: String) {
-            self.place = place
-            self.path = path
-        }
-
-        /// Branch names have slashes, so the name is escaped.
-        public init?(_ id: String) {
-            let parts = id.split(separator: "/", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
-            guard parts.count == 4, parts[0] == "branch-diff", let host = UUID(uuidString: parts[1]), let branch = parts[2].removingPercentEncoding else { return nil }
-            self.init(HostBranchPlace(host: host, branch: branch), path: parts[3])
-        }
-
-        public var entry: SmartEntry {
-            let branch = place.branch.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? place.branch
-            return SmartEntry(id: "branch-diff/\(place.host)/\(branch)/\(path)", kind: .diff, title: path, detail: "Changes on \(place.branch)")
-        }
-    }
-}
-
-/// One file's uncommitted changes in a branch's worktree on a host, read when it's opened and after each run there.
-public struct HostBranchFilePane<Diff: View>: View {
-    let file: SmartEntry.HostBranchFile
-    @ObservedObject var state: HostBranchChanges
-    @ObservedObject var sync: HostBranchSync
-    let root: URL
-    let diff: (SplitDiffDocument) -> Diff
-    @State private var requests = 0
-
-    private struct LoadKey: Hashable {
-        let place: HostBranchPlace
-        let requests: Int
-        let ended: Int
-    }
-
-    /// A refresh anywhere can drop the contents shown, so they're read again after each one.
-    private struct ContentsKey: Hashable {
-        let path: String
-        let isRefreshing: Bool
-        let revision: CommitID?
-    }
-
-    public init(file: SmartEntry.HostBranchFile, state: HostBranchChanges, sync: HostBranchSync, root: URL, @ViewBuilder diff: @escaping (SplitDiffDocument) -> Diff) {
-        self.file = file
-        self.state = state
-        self.sync = sync
-        self.root = root
-        self.diff = diff
-    }
-
-    private var isRefreshing: Bool { state.refreshing.contains(file.place) }
-
-    public var body: some View {
-        if let host = sync.hosts.list.hosts.first(where: { $0.id == file.place.host }) {
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Label("\(host.name) · \(file.place.branch) · Read Only", systemImage: "server.rack").lineLimit(1)
-                    Spacer(minLength: 8)
-                    if isRefreshing { ProgressView().controlSize(.small) }
-                    Button("Refresh", systemImage: "arrow.clockwise") { requests += 1 }
-                        .labelStyle(.iconOnly).disabled(isRefreshing).help("Check \(host.name) again")
-                }
-                .buttonStyle(.borderless)
-                .font(.callout)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                Divider()
-                content(host).frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .task(id: LoadKey(place: file.place, requests: requests, ended: sync.workEnded[host.id] ?? 0)) {
-                await state.refresh(file.place.branch, sync: sync, root: root, host: host)
-            }
-            .task(id: ContentsKey(path: file.path, isRefreshing: isRefreshing, revision: state.lists[file.place]?.revision)) {
-                guard !isRefreshing else { return }
-                await state.load(file.path, in: file.place.branch, sync: sync, root: root, host: host)
-            }
-        } else {
-            ContentUnavailableView("Host Unavailable", systemImage: "server.rack", description: Text("This host is no longer in Settings › Hosts."))
-        }
-    }
-
-    @ViewBuilder private func content(_ host: ExecutionHostProfile) -> some View {
-        if let change = state.change(file.path, in: file.place) {
-            ChangeDiffDocument(change: change, content: diff)
-        } else if let omission = state.omission(file.path, in: file.place) {
-            ContentUnavailableView("Can’t Show These Changes", systemImage: "eye.slash", description: Text(omission.label))
-        } else if let problem = state.problems[file.place] {
-            ContentUnavailableView {
-                Label("Can’t Show the File on \(host.name)", systemImage: "exclamationmark.triangle")
-            } description: { Text(problem) } actions: { Button("Try Again") { requests += 1 } }
-        } else if let list = state.lists[file.place], !isRefreshing, !list.entries.contains(where: { $0.path == file.path }) {
-            ContentUnavailableView("No Uncommitted Changes", systemImage: "checkmark.circle", description: Text("The file on \(host.name) matches its last commit."))
-        } else { ProgressView() }
     }
 }

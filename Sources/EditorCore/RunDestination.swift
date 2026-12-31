@@ -1,20 +1,15 @@
 import Foundation
 
-/// This device's choice for one workspace: where its runs go unless a run overrides it.
+/// This device's choice for one workspace: where its runs go unless a run overrides it. On a host they use the
+/// worktree of the branch checked out here.
 public struct RunDestinationPreference: Codable, Hashable, Sendable {
     public var host: TaskHost
-    /// A worktree on `host`, or nil for the synced copy.
-    public var worktree: ChosenWorktree?
 
-    public init(host: TaskHost = .thisMac, worktree: ChosenWorktree? = nil) {
-        self.host = host
-        self.worktree = worktree
-    }
+    public init(host: TaskHost = .thisMac) { self.host = host }
 
-    /// "nuc", or "nuc · quiet-harbor" in a worktree.
-    public var title: String { worktree.map { "\(host.displayName) · \($0.branch)" } ?? host.displayName }
+    public var title: String { host.displayName }
 
-    /// `verb`, naming where work runs unless that's this Mac: "Run on nuc", or "Run on nuc · quiet-harbor".
+    /// `verb`, naming where work runs unless that's this Mac: "Run on nuc".
     public func title(_ verb: String) -> String {
         host == .thisMac ? verb : "\(verb) on \(title)"
     }
@@ -52,8 +47,8 @@ public struct RunDestinationStore: Codable, Equatable, Sendable {
         workspaces[FileNode.canonical(workspace).path] = preference == RunDestinationPreference() ? nil : preference
     }
 
-    /// A new worktree at `folder` starts on its main checkout's host, in a synced folder of its own.
+    /// A new worktree at `folder` starts on its main checkout's host.
     public mutating func startWorktree(at folder: URL, from mainCheckout: URL) {
-        set(RunDestinationPreference(host: preference(for: mainCheckout).host), for: folder)
+        set(preference(for: mainCheckout), for: folder)
     }
 }

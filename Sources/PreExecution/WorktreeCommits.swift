@@ -65,18 +65,6 @@ public final class AccountCommit: @unchecked Sendable {
         return base
     }
 
-    /// Whether a commit at `path` runs a hook, with the account's configuration.
-    public static func hasHooks(at path: String, environment: [String: String]) async -> Bool {
-        let request = ProcessRequest(executable: "/bin/sh", arguments: ["-c", "exec git rev-parse --path-format=absolute --git-path hooks"],
-                                     workingDirectory: URL(fileURLWithPath: path), environment: cleaned(environment))
-        let output = await ProcessRunner.shared.run(request, timeout: 30)
-        guard output.outcome.isSuccess else { return false }
-        let folder = output.stdoutText.trimmingCharacters(in: .newlines)
-        return ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"].contains {
-            access(folder + "/" + $0, X_OK) == 0 && !WorktreeFiles.isDirectory(folder + "/" + $0)
-        }
-    }
-
     private static func end(of file: String) -> String {
         guard let handle = FileHandle(forReadingAtPath: file) else { return "" }
         defer { try? handle.close() }
@@ -141,47 +129,5 @@ extension GitBaselines {
         guard !versions.isEmpty else { return }
         let input = Data(versions.map { "\($0.mode) \($0.hash)\t\($0.path)\0" }.joined().utf8)
         _ = try await git.data(["update-index", "-z", "--index-info"], in: checkout, environment: environment, stdin: input)
-    }
-}
-
-/// Committing in worktrees on their own branch.
-extension ManagedWorktrees {
-    /// Commit the files as `revision` has them, with the hooks active there and without signing.
-    public func commit(_ id: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool,
-                       environment: [String: String], run: AccountCommit) async throws -> HostCommitResult {
-        guard let record = record(id), let branch = record.branch, let lease = WorktreeLease.take(on: record.state) else {
-            throw ManagedWorktreeError.unknown(id)
-        }
-        defer { withExtendedLifetime(lease) {} }
-        try await verify(record)
-        let result = try await folder(record).commit(on: branch.name, unsettled: branch.hookAdditions, revision: revision, message: message, author: author,
-                                                     skippingHooks: skippingHooks, environment: environment, run: run)
-        if result.commit != nil, result.additions != branch.hookAdditions { try update(id) { $0.branch?.hookAdditions = result.additions } }
-        return result
-    }
-
-    func hasUnmerged(_ record: RunWorktree) async throws -> Bool { try await folder(record).hasUnmerged() }
-
-    /// Keep a commit hooks added files to, or take it off the branch. Undoing changes no file. What the commit had stays
-    /// staged only where the file on disk differs, or a merge needs it, so that no version is lost.
-    public func settleHookAdditions(_ id: String, commit: CommitID, undoing: Bool) async throws {
-        guard let record = record(id), let branch = record.branch, let lease = WorktreeLease.take(on: record.state) else {
-            throw ManagedWorktreeError.unknown(id)
-        }
-        defer { withExtendedLifetime(lease) {} }
-        try await verify(record)
-        guard let additions = branch.hookAdditions, additions.commit == commit, await currentBranch(of: record) == branch.name,
-              await head(of: record) == commit else {
-            throw ManagedWorktreeError.refused("This commit was already kept or undone, or there’s a newer one.")
-        }
-        guard undoing else {
-            try update(id) { $0.branch?.hookAdditions = nil }
-            return
-        }
-        if let operation = try await GitBaselines.operation(at: record.path, git: git) {
-            throw ManagedWorktreeError.refused("A \(operation) is in progress in this worktree. Finish or abort it in a terminal first.")
-        }
-        try await folder(record).undo(commit, to: additions.parent, added: Set(additions.files), moving: ["refs/heads/" + branch.name])
-        try update(id) { $0.branch?.hookAdditions = nil }
     }
 }

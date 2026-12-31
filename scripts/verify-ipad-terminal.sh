@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Host terminals from the iPad simulator (-PreiPadTerminalProbe) on an SSH alias (PRE_LIVE_ALIAS,
-# default nuc): syncs the sample project, opens a shell, puts the app in the background with a job
+# default nuc): opens a shell in the sample project's branch, puts the app in the background with a job
 # running, brings it back, relaunches it, checks that Close asks about a running job in a hidden
 # terminal, exits the shell, then checks × and − on a terminal's pane. Authorizes the simulator's key for
 # this run only and removes the project it sent. Screenshots go to build/screenshots.
@@ -17,10 +17,14 @@ on() { ssh -o BatchMode=yes -- "$ALIAS" "$@"; }
 SENT=""
 cleanup() {
     xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
+    if [ -n "$SAVED" ]; then
+        rm -f "$TERMINALS"; [ ! -f "$SAVED/HostTerminals.json" ] || mv "$SAVED/HostTerminals.json" "$TERMINALS"; rm -rf "$SAVED"
+    fi
     on "sed -i.pre-bak '/ $MARK\$/d' ~/.ssh/authorized_keys && rm -f ~/.ssh/authorized_keys.pre-bak" || true
     # ~/pre-ipad-probe is this check's own folder, named by the probe's `send`.
-    [ -n "$SENT" ] && on "p=\$(sed -n 's/^gitdir: //p' '$SENT/.git'); case \"\$p\" in */.pre/projects/*/repository/.git/worktrees/*) rm -rf \"\${p%/repository/.git/worktrees/*}\";; esac; rm -rf ~/pre-ipad-probe ~/pre-ipad-probe-worktrees" || true
+    [ -n "$SENT" ] && on "p=\$(sed -n 's/^gitdir: //p' '$SENT/.git'); case \"\$p\" in */.pre/projects/*/repository/.git/worktrees/*) rm -rf \"\${p%/repository/.git/worktrees/*}\";; esac; rm -rf ~/pre-ipad-probe " || true
 }
+TERMINALS=""; SAVED=""
 trap cleanup EXIT
 
 "$ROOT_DIR/scripts/launch-ipad-sim.sh" "$APP_DIR" -PreiPadHostProbe key >/dev/null
@@ -48,11 +52,14 @@ PY
 }
 NAME="$(on hostname)"
 rm -f "$PROBE/terminal-command.txt"
-# A fresh sample: history from other checks could hold files a sync stops for.
+# A fresh sample, without history from other checks.
 rm -rf "$PROBE/../../../Documents/Sample"
+# The simulator's own terminals come back on exit.
+TERMINALS="$PROBE/../HostTerminals.json"; SAVED="$(mktemp -d)"
+if [ -f "$TERMINALS" ]; then mv "$TERMINALS" "$SAVED/"; fi
 launch; sleep 2
 tell "send $H $U $P"
-until_ "attached to a shell in the synced folder" "t.get('state') == 'attached'"
+until_ "attached to a shell in the branch’s worktree" "t.get('state') == 'attached'"
 SENT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["terminals"][0]["directory"])' "$PROBE/terminal.json")"
 if [ "${PRE_TERMINAL_PART:-all}" = all ]; then
 tell 'type echo on=$(hostname) at=$PWD; stty size; ls'

@@ -27,17 +27,13 @@ struct IPadChat: View {
             VStack(spacing: 0) {
                 transcript(session, host: host)
                 Divider()
-                if let host, let problem = model.runProblem(.init(host: .remote(id: host.id, name: host.name), worktree: model.chatWorktree(session))) {
-                    Text(problem)
-                        .foregroundStyle(.paneSecondary)
-                        .padding(16)
-                } else if let host {
+                if let host {
                     composer(session, host)
                 } else if session.place == nil {
                     VStack(spacing: 8) {
                         Text("Tasks, terminals and chats need a host. Choose one for this project.")
                             .foregroundStyle(.paneSecondary)
-                        Menu("Choose Host") { IPadRunLocationMenu(isHeaded: false) }
+                        Menu("Choose Host") { IPadRunLocationMenu() }
                             .buttonStyle(.bordered)
                     }
                     .padding(16)
@@ -84,13 +80,12 @@ struct IPadChat: View {
                 itemReviews(item, in: session)
             }
             if session.isRunning { status(hostName: host?.name ?? session.place?.host.displayName ?? "the host", session: session) }
-            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host,
-               model.runProblem(.init(host: .remote(id: host.id, name: host.name), worktree: session.place?.worktree)) == nil {
+            if session.run.lastFailure?.kind == .missingLogin, !session.isRunning, let host {
                 HStack(spacing: 8) {
                     Label("\(session.provider.displayName) can’t sign in on \(host.name)",
                           systemImage: "person.crop.circle.badge.exclamationmark")
                     Spacer()
-                    Button("Open Terminal") { model.newHostTerminal(on: host, worktree: session.place?.worktree) }
+                    Button("Open Terminal") { model.newHostTerminal(on: host, branch: session.place?.branch) }
                 }
                 .font(.callout)
                 .padding(10)
@@ -219,7 +214,7 @@ struct IPadChat: View {
                 hostName: model.chatPlaceTitle(session)
             )
             if let hostName = host?.name ?? session.place?.host.displayName {
-                Text(ChatPlace.explanation(host: hostName, worktree: model.chatWorktree(session)))
+                Text(ChatPlace.explanation(host: hostName, branch: model.chatBranch(session)))
                     .foregroundStyle(.paneSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -230,7 +225,7 @@ struct IPadChat: View {
     private func status(hostName: String, session: ChatSession) -> some View {
         switch model.remoteChats[id]?.run.state {
         case nil where model.remoteChats[id] == nil:
-            if let sync = model.hostSync, let hostID = session.place?.host.hostID {
+            if let sync = model.hostBranches, let hostID = session.place?.host.hostID {
                 HostSendingLabel(sync: sync, hostID: hostID, hostName: hostName)
             } else {
                 ChatWorkingLabel(text: "Sending to \(hostName)…")
@@ -468,9 +463,9 @@ struct IPadChat: View {
     }
 }
 
-/// What sending a message is doing: syncing files, then starting the reply.
+/// What sending a message is doing: sending commits, then starting the reply.
 private struct HostSendingLabel: View {
-    @ObservedObject var sync: HostSync
+    @ObservedObject var sync: HostBranchSync
     let hostID: UUID
     let hostName: String
 

@@ -45,8 +45,6 @@ indirect enum WriteOp: Sendable {
     case revertTo(String)
     case switchBranch(String)
     case discard([String])
-    /// The tracked worktree as a private-ref commit, plus the staged tree; the live index stays as it was.
-    case snapshot
     /// Abort or continue the merge, rebase or cherry-pick in progress.
     case abort
     case continueOperation
@@ -73,31 +71,21 @@ indirect enum WriteOp: Sendable {
     case originCommit(path: String, text: String, message: String)
     /// The origin's refs, as a value.
     case originRefs
-    /// A host's worktree on branch `quiet-harbor` that starts at this repository's HEAD, and its commits coming back here.
-    case returnCommits([ReturnStep])
     /// Commits made on a host's `main` or `side`, taken onto the branch of that name here by `BranchTransferGit`.
-    case takeCommits([ReturnStep])
+    case takeCommits([HostStep])
     case sequence([WriteOp])
-
-    var isSnapshot: Bool {
-        if case .snapshot = self { return true }
-        if case .sequence(let ops) = self { return ops.contains { $0.isSnapshot } }
-        return false
-    }
 }
 
-enum ReturnStep: Sendable {
-    /// Commits `text` as `path` in the worktree.
+enum HostStep: Sendable {
+    /// Commits `text` as `path` on the host.
     case commit(String, String)
-    /// Commits a file of this many bytes that can't be compressed.
-    case commitBinary(String, Int)
-    /// Host Git in the worktree.
+    /// Host Git on the host.
     case host([String])
     /// Host Git here.
     case here([String])
     /// Writes a file here without committing it.
     case hereFile(String, String)
-    /// Brings the worktree's commit here, as `HostSync` does after a list.
+    /// Brings the host's commit here, as `HostBranchSync` does.
     case bring
     /// The same with only part of the transfer, which must fail and leave every ref as it was.
     case bringCut
@@ -105,12 +93,6 @@ enum ReturnStep: Sendable {
     case mergeHost
     /// Merges a branch that's here.
     case mergeBranch(String)
-    /// How the worktree's commit and local branch stand against HEAD here, before a merge.
-    case compare
-    /// Points the local branch to the worktree's rewritten commit.
-    case takeRewritten
-    /// Deletes the local branch, as after a merge.
-    case deleteBranch
 }
 
 enum Action: Sendable {
@@ -406,43 +388,8 @@ let contractCases: [ContractCase] = [
     ]))),
     .init("rebase-conflict.abort", "rebase-conflict", .write(.abort)),
 
-    // Snapshots for remote runs: trees without touching the live index, kept under refs/pre/.
-    .init("unborn.snapshot", "unborn", .write(.snapshot)),
-    .init("partial.snapshot", "partial", .write(.snapshot)),
-    .init("renames.snapshot", "renames", .write(.snapshot)),
-    .init("paths.snapshot", "paths", .write(.snapshot)),
-    .init("remote.snapshot", "remote", .write(.snapshot)),
-
     // Remotes over a local bare origin. Authentication, server identity and lost replies need a
     // network server: scripts/verify-ipad-git-remotes.sh checks those in the iPad simulator.
-    .init("return.incremental", "branches", .write(.returnCommits([
-        .commit("shared.txt", "host 1\n"), .bring, .commit("shared.txt", "host 1\nhost 2\n"), .commitBinary("big.bin", 3_000_000), .bring, .bring]))),
-    .init("return.interrupted", "branches", .write(.returnCommits([
-        .commit("shared.txt", "host 1\n"), .bring, .commitBinary("big.bin", 200_000), .bringCut, .bring]))),
-    .init("return.local-commits", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .here(["update-ref", "refs/heads/quiet-harbor", "refs/heads/two"]), .bring, .commit("a.txt", "2\n"), .bring]))),
-    .init("return.rewritten", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .host(["reset", "-q", "--hard", "HEAD~1"]), .commit("a.txt", "2\n"), .bring]))),
-    .init("return.checked-out", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .here(["stash", "-q"]), .here(["switch", "-q", "quiet-harbor"]), .commit("a.txt", "2\n"), .bring,
-        .here(["switch", "-q", "main"]), .bring]))),
-    .init("return.checked-out-elsewhere", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .here(["worktree", "add", "-q", "../linked", "quiet-harbor"]), .commit("a.txt", "2\n"), .bring]))),
-    .init("return.deleted-here", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .here(["branch", "-D", "quiet-harbor"]), .bring, .commit("a.txt", "2\n"), .bring]))),
-    .init("return.name-taken", "branches", .write(.returnCommits([
-        .here(["branch", "quiet-harbor", "refs/heads/two"]), .commit("a.txt", "1\n"), .bring]))),
-    .init("return.merges-known-history", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .host(["merge", "-q", "--no-edit", "origin/two"]), .bring]))),
-    .init("return.take-rewritten", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .bring, .host(["reset", "-q", "--hard", "HEAD~1"]), .commit("a.txt", "2\n"), .bring,
-        .here(["stash", "-q"]), .here(["switch", "-q", "quiet-harbor"]), .takeRewritten, .here(["switch", "-q", "main"]), .takeRewritten, .bring,
-        .here(["update-ref", "refs/heads/quiet-harbor", "refs/heads/two"]), .deleteBranch]))),
-    .init("return.merge-and-delete", "branches", .write(.returnCommits([
-        .commit("a.txt", "1\n"), .compare, .bring, .here(["stash", "-q"]), .here(["commit", "-q", "--allow-empty", "-m", "later"]), .compare,
-        .here(["merge", "-q", "--no-edit", "quiet-harbor"]), .compare,
-        .here(["worktree", "add", "-q", "../linked", "quiet-harbor"]), .deleteBranch,
-        .here(["worktree", "remove", "../linked"]), .deleteBranch, .compare]))),
     .init("take.checked-out", "branches", .write(.takeCommits([
         .here(["stash", "-q"]), .bring, .commit("a.txt", "1\n"), .bring, .commit("a.txt", "2\n"), .bringCut, .bring]))),
     .init("take.keeps-other-edits", "branches", .write(.takeCommits([

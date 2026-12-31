@@ -8,7 +8,7 @@ import Musl
 import Foundation
 import PreCore
 
-/// Git in one worktree's folder, whichever manager keeps its record. Its changes are compared with the
+/// Git in one worktree's folder. Its changes are compared with the
 /// last commit there.
 struct WorktreeFolder: Sendable {
     let path: String
@@ -83,7 +83,7 @@ struct WorktreeFolder: Sendable {
 
     /// Files whose staged version is neither the last commit's nor the one on disk, so only the index has it.
     func stagedOnly() async throws -> Set<String> {
-        let trees = try await GitBaselines.trees(at: path, head: await head(), untracked: .all, git: git)
+        let trees = try await GitBaselines.trees(at: path, head: await head(), git: git)
         let staged = try await GitBaselines.changedPaths(from: await base(), to: trees.index, in: path, git: git)
         return Set(staged).intersection(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: path, git: git))
     }
@@ -103,10 +103,10 @@ struct WorktreeFolder: Sendable {
         let head = await head(), base = await base(), working: String, index: String
         var stagedOnly: Set<String> = []
         if try await hasUnmerged() {
-            working = try await GitBaselines.workingTree(at: path, head: head, untracked: .all, git: git)
+            working = try await GitBaselines.workingTree(at: path, head: head, git: git)
             index = try await git.text(["hash-object", "--stdin"], in: path, stdin: try await git.data(["ls-files", "--stage", "-z"], in: path))
         } else {
-            (index, working) = try await GitBaselines.trees(at: path, head: head, untracked: .all, git: git)
+            (index, working) = try await GitBaselines.trees(at: path, head: head, git: git)
             stagedOnly = Set(try await GitBaselines.changedPaths(from: base, to: index, in: path, git: git))
         }
         let files = try await GitBaselines.changedPaths(from: base, to: working, in: path, git: git)
@@ -118,10 +118,10 @@ struct WorktreeFolder: Sendable {
         let head = await head(), base = await base()
         // Git can't say what's staged until every conflict is.
         guard try await !hasUnmerged() else {
-            let tree = try await GitBaselines.workingTree(at: path, head: head, untracked: .all, git: git)
+            let tree = try await GitBaselines.workingTree(at: path, head: head, git: git)
             return try await GitBaselines.changeList(from: base, to: tree, in: path, git: git)
         }
-        let trees = try await GitBaselines.trees(at: path, head: head, untracked: .all, git: git)
+        let trees = try await GitBaselines.trees(at: path, head: head, git: git)
         var list = try await GitBaselines.changeList(from: base, to: trees.working, in: path, git: git)
         let staged = Set(try await GitBaselines.changedPaths(from: base, to: trees.index, in: path, git: git))
         guard !staged.isEmpty else { return list }
@@ -227,7 +227,7 @@ struct WorktreeFolder: Sendable {
         guard !author.name.isEmpty, !author.email.isEmpty, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ManagedWorktreeError.refused("A commit needs a message, a name and an email address.")
         }
-        let tree = try await GitBaselines.workingTree(at: path, head: head, untracked: .all, git: git)
+        let tree = try await GitBaselines.workingTree(at: path, head: head, git: git)
         guard tree == revision.value else {
             throw ManagedWorktreeError.refused("Files in this worktree changed since you looked. Check them, then commit again.")
         }
@@ -264,7 +264,7 @@ struct WorktreeFolder: Sendable {
             }
             throw error
         }
-        let trees = try await GitBaselines.trees(at: path, head: parent, untracked: .all, git: git)
+        let trees = try await GitBaselines.trees(at: path, head: parent, git: git)
         let differs = Set(try await GitBaselines.changedPaths(from: trees.index, to: trees.working, in: path, git: git))
         let same = try await GitBaselines.filePairs(from: parent.value, to: trees.index, in: path, git: git)
             .filter { !differs.contains($0.path) && (merged.isEmpty || added.contains($0.path)) }.map { ($0.path, $0.modes[0], $0.hashes[0]) }
@@ -352,14 +352,6 @@ extension GitBaselines {
             if WorktreeFiles.exists(file) { return name }
         }
         return nil
-    }
-
-    /// Drop a merge, rebase, cherry-pick or revert in progress, with any unresolved conflicts, so
-    /// the folder can be read and replaced. Files stay as they are.
-    public static func abandonOperation(at path: String, git: GitRunner) async throws {
-        for operation in ["merge", "rebase", "cherry-pick", "revert"] { _ = try? await git.data([operation, "--quit"], in: path) }
-        let head = await git.succeeds(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: path)
-        try await retryingLock { _ = try await git.data(["read-tree"] + (head ? ["--reset", "HEAD"] : ["--empty"]), in: path) }
     }
 
     /// Another Git command (a prompt's `git status`, say) can hold the index for a moment.

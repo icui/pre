@@ -11,8 +11,8 @@
   "order" : 89.90625,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "started",
   "title" : "[Deep] Switch Mac and iPad to branch-keyed host execution and delete the old engine",
-  "updatedAt" : "2026-12-30T22:22:25.725Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2026-12-30T23:22:23.213Z",
+  "updatedBy" : "human"
 }

@@ -198,9 +198,8 @@ public struct RunFileChange: Identifiable, Equatable, Codable, Sendable {
 /// changes until the person marks them reviewed. Saved with the chat (step 20e).
 public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     /// What to do when a host couldn't say what a turn changed.
-    public static func unavailable(on host: String, worktree: ChosenWorktree?) -> String {
-        "Pre couldn’t get this turn’s changes from \(host). " + (worktree.map { "Changes shows what’s in the worktree \($0.branch)." }
-            ?? "Open Changes to see the current files in the synced copy.")
+    public static func unavailable(on host: String, branch: String?) -> String {
+        "Pre couldn’t get this turn’s changes from \(host). " + "Changes shows what’s uncommitted there" + (branch.map { " while \($0) is checked out here." } ?? ".")
     }
 
     public let id: UUID
@@ -215,8 +214,6 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
     public let changesUnavailable: Bool
     /// Changed files a host doesn't send for review: binary, large or private ones.
     public let skipped: Int?
-    /// When a turn on a host ended, in seconds since 1970, to compare with the last sync's exact time.
-    public var hostTurnEnded: TimeInterval?
     public var isReviewed = false
     /// Files reverted to their pre-run version from this card (step 20c).
     public var revertedPaths: Set<String> = []
@@ -233,7 +230,7 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         self.isTruncated = isTruncated
     }
 
-    /// What a turn on a host changed in the synced folder. Paths in `elsewhere` were reported by another
+    /// What a turn on a host changed in its worktree. Paths in `elsewhere` were reported by another
     /// chat's agent, so they're left out unless this one reported them too.
     public init(host changes: WorktreeChanges, afterMessageID: UUID?, reported: Set<String>, elsewhere: Set<String>) {
         let files = changes.files.filter { reported.contains($0.key) || !elsewhere.contains($0.key) }
@@ -303,7 +300,6 @@ public struct RunReview: Identifiable, Equatable, Codable, Sendable {
         }
         var stacked = RunReview(id: later.id, afterMessageID: later.afterMessageID, changes: changes,
                                 isTruncated: earlier.isTruncated || later.isTruncated)
-        stacked.hostTurnEnded = later.hostTurnEnded
         stacked.stackedMessageIDs = earlier.runEndMessageIDs + (later.stackedMessageIDs ?? [])
         stacked.isReviewed = earlier.isReviewed && later.isReviewed
         stacked.revertedPaths = reverted

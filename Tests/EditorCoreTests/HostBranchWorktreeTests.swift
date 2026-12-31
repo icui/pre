@@ -392,11 +392,10 @@ import Testing
             await message { try await mac.connection.removeBranchWorktree("main", haves: haves, discardingWork: discarding) }
         }
 
-        // Files are read and reverted by the worktree's ID, as for any other.
-        let id = worktree.id.value.uuidString.lowercased()
-        #expect(try await mac.connection.readFile("a.txt", in: id).data == Data("a\n".utf8))
+        // Files are read and reverted by branch.
+        #expect(try await mac.connection.readFile("a.txt", inBranch: "main").data == Data("a\n".utf8))
         try mac.write("edit\n", "a.txt", at: made.path)
-        try await mac.connection.revertFile("a.txt", in: id, from: Data("edit\n".utf8), to: Data("a\n".utf8))
+        try await mac.connection.revertFile("a.txt", inBranch: "main", from: Data("edit\n".utf8), to: Data("a\n".utf8))
         #expect(try await mac.status()?.isClean == true)
 
         // While a task runs, nothing moves it and even a confirmed deletion is refused.
@@ -413,7 +412,7 @@ import Testing
             guard try await mac.status()?.inUse == true else { break }
             try await Task.sleep(for: .milliseconds(50))
         }
-        let changes = try await mac.connection.call(.chatChanges(worktree: id, run: run.run.id))
+        let changes = try await mac.connection.call(.chatChanges(worktree: worktree.id.value.uuidString.lowercased(), run: run.run.id))
         if case .worktreeChanges(let changes) = changes { #expect(Array(changes.files.keys) == ["done"]) } else { Issue.record("\(changes)") }
 
         // Edits, then commits this device lacks, ask first.

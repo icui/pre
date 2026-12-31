@@ -10,8 +10,8 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     /// The server process that owns this run.
     public let instance: UUID
     public let run: ExecutionRun
-    /// The worktree it runs in, or nil for the synced folder.
-    public let worktree: ChosenWorktree?
+    /// The branch whose worktree it runs in.
+    public let branch: String?
     /// The folder's path on the host, used to map compiler output paths back to the local workspace.
     public let worktreePath: String
     /// The task label and command shown in the UI.
@@ -19,21 +19,21 @@ public struct HostTaskRecord: Codable, Equatable, Sendable, Identifiable {
     public let command: String
     /// Working directory relative to the workspace root (nil for workspace root).
     public let relativeCWD: String?
-    /// Local baseline snapshot sent to the host.
+    /// The branch's last commit there when it started.
     public let baselineSnapshot: CommitID?
-    /// Files the host had its own version of in the synced folder, so lines reported there may not
+    /// Files with uncommitted edits there when it started, so lines reported there may not
     /// match the ones here.
     public let hostFiles: [String]
     public let startedAt: Date
 
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, worktree: ChosenWorktree? = nil, worktreePath: String,
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, branch: String? = nil, worktreePath: String,
                 label: String, command: String, relativeCWD: String? = nil,
                 baselineSnapshot: CommitID? = nil, hostFiles: [String] = [], startedAt: Date = Date()) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
         self.run = run
-        self.worktree = worktree
+        self.branch = branch
         self.worktreePath = worktreePath
         self.label = label
         self.command = command
@@ -130,17 +130,16 @@ public final class RemoteTask: ObservableObject {
     }
 
     /// Start a task on the host over `connection`. A lost reply is reconciled via `lookup`, never duplicated.
-    /// `chosen` is set in a worktree on a branch of its own.
-    public static func start(in worktree: Worktree, chosen: ChosenWorktree? = nil, path: String, spec: RemoteTaskSpec, command: String,
+    public static func start(in worktree: Worktree, branch: String? = nil, path: String, spec: RemoteTaskSpec, command: String,
                              host: ExecutionHostProfile, baselineSnapshot: CommitID? = nil,
                              hostFiles: [String] = [],
                              over connection: HostConnection) async throws -> HostTaskRecord {
         let info = try await connection.startTask(worktree, task: spec)
-        return try record(info, worktree: chosen, path: path, spec: spec, command: command, host: host, baselineSnapshot: baselineSnapshot,
+        return try record(info, branch: branch, path: path, spec: spec, command: command, host: host, baselineSnapshot: baselineSnapshot,
                           hostFiles: hostFiles, over: connection)
     }
 
-    private static func record(_ info: RunInfo, worktree: ChosenWorktree?, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
+    private static func record(_ info: RunInfo, branch: String?, path: String, spec: RemoteTaskSpec, command: String, host: ExecutionHostProfile,
                                baselineSnapshot: CommitID?, hostFiles: [String], over connection: HostConnection) throws -> HostTaskRecord {
         guard let instance = connection.info?.instance else { throw HostConnectionError.unexpected("start") }
         return HostTaskRecord(
@@ -148,7 +147,7 @@ public final class RemoteTask: ObservableObject {
             hostName: host.name,
             instance: instance,
             run: info.run,
-            worktree: worktree,
+            branch: branch,
             worktreePath: info.worktreePath ?? path,
             label: spec.label,
             command: command,

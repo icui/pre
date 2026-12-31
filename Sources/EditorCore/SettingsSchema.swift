@@ -51,7 +51,6 @@ public struct SettingSection: Equatable, Hashable, Sendable {
     public static let keyboard = SettingSection(id: "keyboard", title: "Keyboard", order: 25)
     public static let intelligence = SettingSection(id: "intelligence", title: "Intelligence", order: 30)
     public static let environment = SettingSection(id: "environment", title: "Environment", order: 40)
-    public static let hosts = SettingSection(id: "hosts", title: "Hosts", order: 45)
     public static let agents = SettingSection(id: "agents", title: "Agents", order: 50)
 }
 
@@ -298,8 +297,6 @@ public extension SettingKey where Value == Int {
     static let agentClaudeIdleTimeoutMinutes = SettingKey<Int>("agent.claude.idleTimeoutMinutes")
     static let agentCodexIdleTimeoutMinutes = SettingKey<Int>("agent.codex.idleTimeoutMinutes")
     static let agentAntigravityIdleTimeoutMinutes = SettingKey<Int>("agent.antigravity.idleTimeoutMinutes")
-    static let hostsPrefetchMaxFiles = SettingKey<Int>("hosts.prefetchMaxFiles")
-    static let hostsPrefetchMaxMegabytes = SettingKey<Int>("hosts.prefetchMaxMegabytes")
 }
 
 public extension SettingKey where Value == Bool {
@@ -313,7 +310,6 @@ public extension SettingKey where Value == Bool {
     static let intelligenceEnabled = SettingKey<Bool>("intelligence.enabled")
     static let intelligenceIntentAutoTrigger = SettingKey<Bool>("intelligence.intentAutoTrigger")
     static let intelligenceAutoGenerateCommitMessage = SettingKey<Bool>("intelligence.autoGenerateCommitMessage")
-    static let hostsPrefetchRemoteChanges = SettingKey<Bool>("hosts.prefetchRemoteChanges")
     static let agentClaudeInteractiveApprovals = SettingKey<Bool>("agent.claude.interactiveApprovals")
     static let agentVoiceEnabled = SettingKey<Bool>("agent.voice.enabled")
 }
@@ -697,35 +693,6 @@ public struct SettingsRegistry: Equatable, Sendable {
             defaultValue: .string(""),
             scope: .global,
             placeholder: "/opt/homebrew/bin:~/.local/bin"
-        ),
-
-        // MARK: Hosts
-        SettingDescriptor(
-            key: SettingKey.hostsPrefetchRemoteChanges.rawValue,
-            title: "Prefetch Remote Changes",
-            description: "Silently fetch changed text files from connected execution hosts into memory once remote work settles, speeding up remote commits, inline diffs and auto-generated commit messages.",
-            section: .hosts,
-            valueType: .bool,
-            defaultValue: .bool(true),
-            scope: .global
-        ),
-        SettingDescriptor(
-            key: SettingKey.hostsPrefetchMaxFiles.rawValue,
-            title: "Prefetch File Limit",
-            description: "Skip background prefetch when a host has more changed files than this.",
-            section: .hosts,
-            valueType: .int(min: 10, max: 500),
-            defaultValue: .int(300),
-            scope: .global
-        ),
-        SettingDescriptor(
-            key: SettingKey.hostsPrefetchMaxMegabytes.rawValue,
-            title: "Prefetch Size Limit",
-            description: "Maximum total remote diff data kept in memory by background prefetch.",
-            section: .hosts,
-            valueType: .int(min: 1, max: 16),
-            defaultValue: .int(16),
-            scope: .global
         ),
 
         // MARK: Agents

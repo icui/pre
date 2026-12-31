@@ -212,8 +212,7 @@ private struct SidebarEntryRow: View {
             model.open(decorated, fromSidebar: true)
         } label: {
             SmartEntryLabel(entry: decorated, selected: selected, emphasized: false,
-                            modeSymbol: entry.kind == .file && model.hostModes[entry.id] != nil ? "server.rack"
-                                : entry.url.map { model.previews.contains($0) } == true ? "eye" : nil) {
+                            modeSymbol: entry.url.map { model.previews.contains($0) } == true ? "eye" : nil) {
                 SmartEntryIcon(entry: decorated, isInPane: isInPane, emphasized: false)
             } trailing: {
                 SmartEntryBadgeSlot(badge: decorated.badge, emphasized: false)
@@ -347,7 +346,7 @@ private struct SidebarEntryRow: View {
             if entry.id == SmartEntry.terminalLauncherID {
                 Divider()
                 Menu("Run On", systemImage: "server.rack") {
-                    IPadRunLocationMenu(isHeaded: false)
+                    IPadRunLocationMenu()
                 }
                 Button("New Terminal with Options…", systemImage: "terminal") {
                     model.showTerminalOptions()
@@ -357,7 +356,7 @@ private struct SidebarEntryRow: View {
             if entry.kind == .terminal, let remote = model.hostTerminal(entry.id)?.remote {
                 Divider()
                 let remotePath = remote.terminal?.directory ?? remote.record.path
-                let newTitle = remote.record.place == .hostFolder
+                let newTitle = remote.record.branch == nil
                     ? "New Terminal Here"
                     : "New Terminal on \(remote.record.placeTitle)"
                 Button(newTitle, systemImage: "terminal") {

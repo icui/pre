@@ -1,7 +1,7 @@
 import Foundation
 
 /// Newline-delimited JSON over the owner socket (and the bridge's standard input and output).
-/// The operation set is closed: run management and Git snapshot exchange for this session's
+/// The operation set is closed: run management and Git commit exchange for this session's
 /// workspace, and reading one file a person opens. The only file write is `revertFile`, which a
 /// person confirms, and there is no listing.
 ///
@@ -12,7 +12,7 @@ import Foundation
 /// Raise `version` with every other change to the wire or its meaning, optional fields included:
 /// a client works through a busy owner from another release when the versions match.
 public enum ServerProtocol {
-    public static let version = 48
+    public static let version = 49
     public static let serverVersion = "0.5.0-dev"
     /// Largest `upload` chunk, so every line stays under the owner's 4 MB limit.
     public static let maxChunk = 1024 * 1024
@@ -104,79 +104,11 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case haves
         /// Append up to `ServerProtocol.maxChunk` bytes of a Git bundle to a pending transfer.
         case upload(transfer: UUID, chunk: Data)
-        /// Check a finished transfer's `size`, import its objects into this workspace's host
-        /// repository (made in `~/.pre/projects` the first time) and keep the baseline
-        /// under a private ref. The bundle must name `refs/pre/snapshots/<snapshot>`. With no
-        /// upload, the repository must already hold the baseline's commits. `folder` is where the person
-        /// put the synced folder (`folderUnavailable` when it can't go there); worktrees go beside it.
-        case importSnapshot(transfer: UUID, baseline: GitBaseline, size: Int, folder: String)
-        /// Whether this workspace's synced folder can be `path` (`/…` or `~/…`), or with `moving`,
-        /// whether the one it has can go there. Makes nothing.
-        case checkFolder(path: String, moving: Bool = false)
-        /// This workspace's synced folder as it is, or nil before its first sync.
-        case syncedFolder(host: Identity<ExecutionHost>)
-        /// Bring the workspace's synced folder to an imported baseline, making it the first time and
-        /// afterwards writing only files that differ, also while shells and tasks use it. Ignored
-        /// files stay. Files changed on the host are kept and reported, unless `replacing` names
-        /// exactly those versions. Nothing is written after a commit or branch switch there, or
-        /// when HEAD or `branch` (the client's) changed while a file differs on both sides. Commits made there
-        /// that follow the client's are named in `HostChanges.commits`, and once the client's history has
-        /// them they count as synced. Refused
-        /// with `folderHeld` while a chat turn that may edit runs there.
-        case syncFolder(host: Identity<ExecutionHost>, snapshot: CommitID, branch: String?, replacing: HostReplacement)
-        /// Move the workspace's synced folder to `folder` on the same disk, with everything in it.
-        /// Refused while anything uses it (reply `syncedFolder`).
-        case moveSyncedFolder(host: Identity<ExecutionHost>, folder: String)
-        /// Make files the client also has the host's own changes. `files` names the version both sides
-        /// have, as `HostFile.version` does. The version last agreed on becomes the last commit's, so
-        /// the client can go back to that without the next sync undoing the change here. Writes no
-        /// files, and changes nothing unless every file matches and could be retrieved again.
-        /// Refused with `folderHeld` as `syncFolder` is (reply `syncedFolder`).
-        case keepOnHost(host: Identity<ExecutionHost>, files: [String: String])
-        /// Check a finished transfer's `size` and import the one commit it names, with its history, for a
-        /// worktree to start from. Makes the repository as `importSnapshot` does and keeps `folder` as
-        /// the synced folder's place, but makes nothing there (reply `project`). `ensureBranchWorktree` needs no `folder`.
-        case importCommit(transfer: UUID, commit: CommitID, size: Int, folder: String?)
-        /// Make a worktree at an imported commit on the first of `names` that's free here, in an idle
-        /// folder when there is one. `baseBranch` is the client's branch it starts from (reply `hostWorktree`).
-        case createWorktree(host: Identity<ExecutionHost>, commit: CommitID, names: [String], baseBranch: String)
-        /// Commit everything `listChanges` showed at `revision`. Refused with `folderHeld` while a chat turn
-        /// that may edit runs there, and when files changed since or another branch is checked out. Runs the hooks
-        /// active there, without the checking ones when `skippingHooks` (reply `commitResult`).
-        case commitWorktree(worktree: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool)
-        /// What to ask before committing everything `listChanges` showed at `revision` in the synced folder (reply `syncedCommitCheck`).
-        /// `paths` are the client's uncommitted and unsaved files, sent when the list was cut off.
-        case checkSyncedCommit(revision: CommitID, paths: Set<String>?)
-        /// Commit what `listChanges` showed at `revision` in the synced folder, except `leavingOut`, on top of the client's
-        /// commit. Files only the client edited are left out too. Refused as `commitWorktree` is, and while the client has
-        /// staged changes. Until the client has the commit, `syncFolder` writes nothing and names it (reply `commitResult`).
-        case commitSyncedFolder(revision: CommitID, leavingOut: [String], message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
-        /// Take back the commit `commitSyncedFolder` made, which must still be the latest, and keep every edit.
-        case undoSyncedCommit(commit: CommitID)
-        /// End the commit being made in a worktree with its hooks, if there is one. `commitWorktree` then replies.
-        case cancelCommit(worktree: String)
-        /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
-        case settleHookAdditions(worktree: String, commit: CommitID, undoing: Bool)
-        /// Bundle `commit`, on the branch the worktree was made with or made in the synced folder (by Pre or not), and its history as
-        /// `refs/pre/commits/<commit>`, without what the client has in `haves`. Refused once another branch or none
-        /// is checked out there. `readClone` then returns it in pieces (reply `ok`).
-        case exportCommits(worktree: String, commit: CommitID, haves: [CommitID])
-        /// Whether the worktree's latest commit merges cleanly with `target`, an imported commit of the client's branch
-        /// it started from. Changes no file or branch. Refused with `folderHeld` while a chat turn that may edit runs
-        /// there, and while a task runs or another branch is checked out (reply `mergeCheck`).
-        case checkMerge(worktree: String, target: CommitID)
-        /// Merge `target` into the worktree, which must have nothing uncommitted. Conflicts stay there in a merge in
-        /// progress. Refused as `checkMerge` is (reply `mergeCheck`).
-        /// For a split branch, `reconnecting` is the expected host tip and target is the device tip.
-        case mergeBase(worktree: String, target: CommitID, author: GitIdentity, reconnecting: CommitID?)
-        /// Drop a merge in progress there with everything done to resolve it.
-        case cancelMerge(worktree: String)
-        /// Delete a worktree's ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.
-        case cleanWorktree(worktree: String)
-        /// Delete this workspace's idle worktree folders.
-        case removeIdleFolders
-        /// Start a noninteractive task in a verified managed worktree. Unless it was just synced,
-        /// the host captures its current state as the starting revision.
+        /// Check a finished transfer's `size` and import the one commit it names, with its history, into this workspace's
+        /// host repository (made in `~/.pre/projects` the first time) for a worktree to be at (reply `project`). With no
+        /// upload, the repository must already hold the commit.
+        case importCommit(transfer: UUID, commit: CommitID, size: Int)
+        /// Start a noninteractive task in a verified managed worktree. The host captures its current state as the starting revision.
         case start(worktree: Worktree, task: RemoteTaskSpec)
         /// Open the account's login shell on a terminal in one of this workspace's managed
         /// worktrees, exactly as the worktree is. It runs until it exits or is stopped, whether or
@@ -207,8 +139,8 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         /// Latest 5-hour and weekly rate-limit usage reported by the host's installed CLI for `provider` (and optional `profile`).
         case agentUsage(provider: String, executable: String? = nil, profile: String? = nil)
         /// The skills `provider`'s CLI has installed on this host for `profile`, including those in
-        /// `worktree`, or in this workspace's synced folder without one.
-        case agentSkills(provider: String, executable: String? = nil, profile: String? = nil, worktree: String? = nil)
+        /// the worktree of `branch`, when there is one.
+        case agentSkills(provider: String, executable: String? = nil, profile: String? = nil, branch: String? = nil)
         /// Replace the trusted CLI profiles configured on this execution host. Refused with
         /// `agentProfilesChanged` when the host's list is no longer `replacing`, the list the edit started from.
         case saveAgentProfiles(profiles: [HostAgentProfile], replacing: [HostAgentProfile])
@@ -224,32 +156,19 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case stop(run: ProcessRunID, discardResult: Bool = false)
         case previewClone(path: String)
         case beginClone(source: CloneSource)
-        /// The next piece of what `beginClone` or `exportCommits` made, empty at the end.
+        /// The next piece of what `beginClone` or `exportBranchCommits` made, empty at the end.
         case readClone
-        /// This workspace's managed worktrees, with the runs that used each and what holds it.
-        case worktrees
-        /// Its text changes since the last sync, or those a run left, one batch per request.
-        case reviewWorktree(worktree: String, run: ProcessRunID?, after: WorktreeChanges.Cursor? = nil,
-                            paths: Set<String>? = nil, omitsBefore: Bool = false)
-        /// The files a retained worktree changed since its baseline, without contents.
-        case listChanges(worktree: String)
         /// What changed between a finished chat turn's start and its end. Waits for its result to be saved.
         case chatChanges(worktree: String, run: ProcessRunID, after: WorktreeChanges.Cursor? = nil)
         /// Read a piece, from `offset`, of one regular file the account can read, anywhere on the host, because a
-        /// person opened it: `/…`, `~/…`, or a path in `worktree`, or in this workspace's synced folder without one. Never reachable
+        /// person opened it: `/…`, `~/…`, or a path in the worktree of `branch`. Never reachable
         /// by an agent: its plan connection doesn't greet.
-        case readFile(path: String, worktree: String? = nil, offset: Int64 = 0)
-        /// A file in a worktree as it is now, for working out what reverting a chat turn's change to it does (reply `revertTarget`).
-        case readForRevert(worktree: String, path: String)
-        /// Put a file in a worktree back to `contents`, or delete it when nil, because a person confirmed it. Nothing is
+        case readFile(path: String, branch: String? = nil, offset: Int64 = 0)
+        /// A file in a branch's worktree as it is now, for working out what reverting a chat turn's change to it does (reply `revertTarget`).
+        case readForRevert(branch: String, path: String)
+        /// Put a file in a branch's worktree back to `contents`, or delete it when nil, because a person confirmed it. Nothing is
         /// written unless it still holds `expected` (nil: missing). Refused with `folderHeld` while a chat turn that may edit runs there.
-        case revertFile(worktree: String, path: String, expected: Data?, contents: Data?)
-        /// Delete a worktree and its files. Refused while it's in use and, unless
-        /// `discardingChanges`, when it holds anything worth keeping (`worktreeHasWork`). One made with a
-        /// branch loses that too, and its folder is kept idle with its other ignored files while
-        /// fewer than two are.
-        case removeWorktree(worktree: String, discardingChanges: Bool)
-
+        case revertFile(branch: String, path: String, expected: Data?, contents: Data?)
         // One worktree for each of the client's branches, on the same branch here. Git's own list decides which folder
         // holds a branch. When Pre's record of that folder is missing or can't be read, these name it and change nothing.
 
@@ -273,13 +192,16 @@ public struct ServerRequest: Codable, Equatable, Sendable {
         case listBranchChanges(branch: String)
         /// The contents of those, one batch per request (reply `worktreeChanges`).
         case reviewBranch(branch: String, after: WorktreeChanges.Cursor? = nil, paths: Set<String>? = nil, omitsBefore: Bool = false)
-        /// Commit everything `listBranchChanges` showed at `revision`, as `commitWorktree` does (reply `commitResult`).
+        /// Commit everything `listBranchChanges` showed at `revision`, with the hooks active there, without the
+        /// checking ones when `skippingHooks` (reply `commitResult`). Refused with `folderHeld` while a chat turn that may edit runs there,
+        /// and when files changed since or another branch is checked out.
         case commitBranch(branch: String, revision: CommitID, message: String, author: GitIdentity, signingOff: Bool, skippingHooks: Bool)
         /// End the commit being made there with its hooks, if there is one. `commitBranch` then replies.
         case cancelBranchCommit(branch: String)
         /// Keep a commit hooks added files to, or undo it and keep every edit. Refused once `commit` isn't the last one.
         case settleBranchHookAdditions(branch: String, commit: CommitID, undoing: Bool)
-        /// Bundle `commit` of a branch as `exportCommits` does. Also works when Pre's record of its folder is lost.
+        /// Bundle `commit` of a branch and its history as `refs/pre/commits/<commit>`, without what the client has in `haves`.
+        /// `readClone` then returns it in pieces (reply `ok`). Also works when Pre's record of its folder is lost.
         case exportBranchCommits(branch: String, commit: CommitID, haves: [CommitID])
         /// Delete its ignored files, such as build caches, but nothing in `.pre`. Refused while it's in use.
         case cleanBranchWorktree(branch: String)
@@ -489,12 +411,12 @@ public enum ServerFailure: Error, Codable, Equatable, Sendable {
     case invalidRequest(message: String)
     /// No such worktree on this host.
     case notPrepared
-    /// The worktree already has a checkout or a run; a retried request never starts a second one.
+    /// Something is removing the worktree.
     case worktreeInUse
     case git(message: String)
-    /// The worktree holds changes or a review that only a confirmed removal may delete.
+    /// The worktree holds work that only a confirmed removal may delete.
     case worktreeHasWork(message: String)
-    /// The synced folder can't be where it was meant to go. Nothing was made.
+    /// Worktrees can't be where they were meant to go. Nothing was made.
     case folderUnavailable(message: String)
     /// An agent is editing the folder, so it can't be updated or committed until its turn ends.
     case folderHeld
@@ -515,7 +437,6 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case planResult(data: Data?)
         case pending
         case unknown
-        case folderCheck(HostFolderCheck)
         case cloneSource(source: CloneSource)
         case cloneChunk(data: Data)
         case status(owner: OwnerStatus)
@@ -530,12 +451,7 @@ public enum ServerMessage: Codable, Equatable, Sendable {
         case agentSkills(data: Data?)
         case commits(list: [CommitID])
         case project(HostProject)
-        case syncedFolder(SyncedFolder?)
-        case hostWorktree(HostWorktree)
-        case mergeCheck(HostMergeCheck)
         case commitResult(HostCommitResult)
-        case syncedCommitCheck(SyncedCommitCheck)
-        case worktrees(list: [ManagedWorktreeStatus])
         case branchWorktrees(list: [BranchWorktreeStatus])
         case branchWorktree(BranchWorktreeStatus)
         case ensuredBranchWorktree(EnsuredBranchWorktree)

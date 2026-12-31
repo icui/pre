@@ -217,8 +217,7 @@ struct HostBranchReviewSheet: View {
             }
         }
         text("Sends \(preview.commits == 1 ? "1 commit" : "\(preview.commits) commits")\(preview.unpushed > 0 && preview.hasRemotes ? ", \(preview.unpushed) not pushed" : ""). New commits go there before each run, without asking again.")
-        ForEach(GitTransfer.Summary(commits: preview.commits, unpushed: preview.unpushed, hasRemotes: preview.hasRemotes, changedFiles: 0, externalLinks: [])
-            .warnings(isOnlyPartOf: preview.isOnlyPartOfRepository ? preview.workspace.lastPathComponent : nil), id: \.self) { warning in
+        ForEach(preview.warnings, id: \.self) { warning in
             Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
     }

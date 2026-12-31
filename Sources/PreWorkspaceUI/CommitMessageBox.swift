@@ -29,7 +29,7 @@ public struct CommitMessageDraft {
     }
 }
 
-/// The commit box used for the files here, a host's synced copy and a host's worktrees: the
+/// The commit box used for the files here and a branch's worktree on a host: the
 /// message, the controls (two `leading` ones, the sparkle button, the options menu, the commit
 /// button), and a line saying what the commit does.
 public struct CommitMessageBox<Leading: View, Options: View, Caption: View>: View {

@@ -101,6 +101,9 @@ public struct GitWorkspace: Equatable, Sendable {
     /// Non-nil when this window's folder is a linked worktree rather than the main checkout.
     public var mainCheckout: GitWorktree? { GitWorktree.mainCheckout(for: root, in: worktrees) }
 
+    /// The branch checked out in this folder, or nil with a detached HEAD.
+    public var checkedOutBranch: String? { status.branch.isEmpty || status.branch == "(detached)" ? nil : status.branch }
+
     public var pushArguments: [String]? { GitRemote.pushArguments(status: status, remotes: remotes) }
 
     /// Where Push sends the branch, for its help text.
@@ -166,54 +169,6 @@ public struct GitWorkspace: Equatable, Sendable {
     public func totalLineStat(for group: String) -> GitLineStat? {
         let total = GitLineStat.total(of: diffs(group).compactMap { lineStat(for: $0) })
         return total.isNonZero ? total : nil
-    }
-}
-
-/// Identifies a remote host's change set for auto-generated commit messages.
-public struct RemoteCommitSuggestionKey: Equatable, Hashable, Sendable {
-    public let hostID: UUID
-    public let baseline: String
-    public let revision: String
-    public let files: [String]
-    public let hasLoadedDiffs: Bool
-
-    public init(hostID: UUID, baseline: String, revision: String, files: [String], hasLoadedDiffs: Bool) {
-        self.hostID = hostID
-        self.baseline = baseline
-        self.revision = revision
-        self.files = files
-        self.hasLoadedDiffs = hasLoadedDiffs
-    }
-
-    /// True when both keys refer to the same host and remote change set, regardless of whether diffs were preloaded.
-    public func matchesTarget(_ other: RemoteCommitSuggestionKey) -> Bool {
-        hostID == other.hostID && baseline == other.baseline && revision == other.revision && files == other.files
-    }
-}
-
-/// Limits and timing for silent background prefetch of remote changed files into memory.
-public struct RemotePrefetchPolicy: Equatable, Sendable {
-    public let enabled: Bool
-    public let maxFiles: Int
-    public let maxBytes: Int
-    public let settleDelay: Duration
-
-    public init(enabled: Bool = true, maxFiles: Int = 300, maxBytes: Int = 16 << 20,
-                settleDelay: Duration = .milliseconds(1200)) {
-        self.enabled = enabled
-        self.maxFiles = max(0, maxFiles)
-        self.maxBytes = max(0, maxBytes)
-        self.settleDelay = settleDelay
-    }
-}
-
-public extension ResolvedSettings {
-    var remotePrefetchPolicy: RemotePrefetchPolicy {
-        RemotePrefetchPolicy(
-            enabled: bool(for: .hostsPrefetchRemoteChanges),
-            maxFiles: int(for: .hostsPrefetchMaxFiles),
-            maxBytes: int(for: .hostsPrefetchMaxMegabytes) << 20
-        )
     }
 }
 

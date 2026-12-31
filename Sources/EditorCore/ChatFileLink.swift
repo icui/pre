@@ -60,13 +60,13 @@ public struct ChatFileLink: Equatable, Sendable {
 
     /// Where a link in a reply from a host leads on this device.
     public enum FromHost: Equatable, Sendable {
-        /// The local copy of a file in the synced folder, and its path in there.
+        /// The local copy of a file in the branch's worktree, and its path in there.
         case local(ChatFileLink, path: String)
-        /// A path outside the synced folder, `/…` or `~/…`, which means nothing here.
+        /// A path outside it, `/…` or `~/…`, which means nothing here.
         case elsewhere(String, line: Int?)
     }
 
-    /// `folder` is the synced folder's path on the host and `root` the local folder it follows.
+    /// `folder` is the worktree's path on the host and `root` the repository here.
     /// Nil for web and other non-file links.
     public static func fromHost(_ url: URL, folder: String, root: URL) -> FromHost? {
         // Resolve as on the host first, so `..` can't lead out of either folder.

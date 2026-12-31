@@ -30,7 +30,11 @@ extension BranchTransferGit {
             return ["true", "yes", "on", "1"].contains(value ?? "")
         },
         forget: { host, branch, root in
-            try? await work { _ = git_reference_remove(try GitRepository.open(at: root).pointer, trackingRef(host, branch)) }
+            try? await work {
+                let repository = try GitRepository.open(at: root)
+                // Without this it may be freed before the call reads its pointer.
+                withExtendedLifetime(repository) { _ = git_reference_remove(repository.pointer, trackingRef(host, branch)) }
+            }
         })
 
     private static func work<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {

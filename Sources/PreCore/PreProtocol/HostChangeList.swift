@@ -1,20 +1,18 @@
 import Foundation
 
-/// The files a synced folder changed since its baseline, without their contents.
+/// The files a worktree changed since its last commit, without their contents.
 public struct HostChangeList: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Sendable, Identifiable {
         public let path: String
-        /// "mode hash", as `HostFile.version` names them. Mode 000000 is no file.
+        /// Git's mode and blob ID. Mode 000000 is no file.
         public let before: String
         public let after: String
         public let added: Int
         public let removed: Int
-        /// Why it can't be retrieved, as far as that shows without reading it.
+        /// Why it can't be shown, as far as that shows without reading it.
         public let omission: WorktreeChanges.Omission.Reason?
-        /// Whether the change is staged, for a worktree on its own branch. nil when it isn't.
+        /// Whether the change is staged. nil when it isn't.
         public var staging: Staging?
-        /// In the synced folder: `before` already has edits the client hasn't committed, so a commit there includes them.
-        public var includesClientEdits = false
         public var id: String { path }
 
         public enum Staging: String, Codable, Sendable { case staged, partial }

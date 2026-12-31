@@ -70,18 +70,15 @@ public struct TitlebarBranchControl: View {
     }
 
     let repo: GitWorkspace
-    let isLocked: Bool
     let showsName: Bool
     let worktrees: Worktrees?
-    private var switchBranch: (String) -> Void
+    let switchBranch: (String) -> Void
     let newBranch: () -> Void
     let openChanges: () -> Void
 
-    /// `isLocked` while something that must not lose its branch is running.
-    public init(repo: GitWorkspace, isLocked: Bool, showsName: Bool = true, worktrees: Worktrees? = nil,
+    public init(repo: GitWorkspace, showsName: Bool = true, worktrees: Worktrees? = nil,
                 switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
-        self.isLocked = isLocked
         self.showsName = showsName
         self.worktrees = worktrees
         self.switchBranch = switchBranch
@@ -90,15 +87,6 @@ public struct TitlebarBranchControl: View {
     }
 
     private var name: String { Self.name(repo) }
-
-    /// A host worktree can share this branch name. Resolve the destination before starting a local switch.
-    public func beforeBranchSwitch(_ check: @escaping @MainActor (String) async -> Bool) -> Self {
-        var control = self
-        control.switchBranch = { name in
-            Task { @MainActor in if await check(name) { switchBranch(name) } }
-        }
-        return control
-    }
 
     /// The branch, or the short hash of a detached HEAD.
     public static func name(_ repo: GitWorkspace) -> String {
@@ -121,10 +109,8 @@ public struct TitlebarBranchControl: View {
                         Toggle(name, isOn: Binding(get: { name == repo.status.branch }, set: { _ in switchBranch(name) }))
                     }
                 }
-                .disabled(isLocked)
             }
             Button("New Branch…", action: newBranch)
-                .disabled(isLocked)
             Divider()
             Button("Open Changes", action: openChanges)
             if let worktrees {

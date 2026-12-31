@@ -74,20 +74,19 @@ struct RemoteBuildTests {
         let store = ProjectStore(home: home, uid: getuid())
         let workspace = Identity<Workspace>()
         let repo = try await makeRepo("agent-proj", files: ["main.txt": "original\n"])
-        let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let bundle = try #require(try await GitTransfer.bundle(baseline, excluding: [], root: repo))
+        let head = try CommitID(try await TestRepository.git("rev-parse", "HEAD", in: repo))
+        let bundle = try #require(try await GitTransfer.bundle(commit: head, excluding: [], root: repo))
         let transfer = UUID()
         try store.append(bundle, to: transfer, in: workspace)
-        _ = try await store.importSnapshot(transfer, baseline: baseline, size: bundle.count, folder: "~/synced/agent-proj",
-                                             in: workspace)
+        _ = try await store.importCommit(transfer, commit: head, size: bundle.count, in: workspace)
 
-        // Sync the folder, then simulate an agent edit in place.
-        let prepared = try await store.sync(baseline.snapshot, branch: baseline.branch, host: .init(), replacing: .init(), in: workspace)
+        // Make the worktree, then simulate an agent edit in place.
+        let prepared = try await store.ensureBranch("main", at: head, root: "~/work", project: "agent-proj", isBusy: { _ in false }, in: workspace).status
         try Data("agent-edit\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/main.txt"))
         try Data("agent-new\n".utf8).write(to: URL(fileURLWithPath: prepared.path + "/agent.txt"))
 
-        let starting = try await store.captureStartingState(at: prepared.path, in: workspace)
-        #expect(starting != baseline.snapshot)
+        let starting = try await store.captureFiles(at: prepared.path, in: workspace)
+        #expect(starting != head)
         // Verify agent edits were never cleaned or reset.
         #expect(try String(contentsOfFile: prepared.path + "/main.txt", encoding: .utf8) == "agent-edit\n")
         #expect(try String(contentsOfFile: prepared.path + "/agent.txt", encoding: .utf8) == "agent-new\n")
@@ -231,14 +230,14 @@ struct RemoteBuildTests {
             #expect(kill(childPID, 0) != 0 && errno == ESRCH)
         }
 
-        // 3 & 4. One synced folder for two devices + startSnapshot via ServerOwner.
+        // 3 & 4. One worktree for two devices + startSnapshot via ServerOwner.
         let workspace = Identity<Workspace>()
         let repo = try await makeRepo("rev-proj", files: ["file.txt": "v1\n"])
-        let b1 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let bundle1 = try #require(try await GitTransfer.bundle(b1, excluding: [], root: repo))
-        try Data("v2\n".utf8).write(to: repo.appending(path: "file.txt"))
-        let b2 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let bundle2 = try #require(try await GitTransfer.bundle(b2, excluding: [], root: repo))
+        let c1Head = try CommitID(try await TestRepository.git("rev-parse", "HEAD", in: repo))
+        let bundle1 = try #require(try await GitTransfer.bundle(commit: c1Head, excluding: [], root: repo))
+        try await TestRepository.commit(["file.txt": "v2\n"], in: repo)
+        let c2Head = try CommitID(try await TestRepository.git("rev-parse", "HEAD", in: repo))
+        let bundle2 = try #require(try await GitTransfer.bundle(commit: c2Head, excluding: [], root: repo))
 
         // Connect two sessions over the local Unix socket via a minimal helper.
         func openSocket() throws -> FileHandle {
@@ -269,23 +268,26 @@ struct RemoteBuildTests {
         }
         let t1 = UUID(), t2 = UUID()
         _ = try await rpc(c1, 2, .upload(transfer: t1, chunk: bundle1), instance: info1.instance)
-        _ = try await rpc(c1, 3, .importSnapshot(transfer: t1, baseline: b1, size: bundle1.count, folder: "~/synced/rev-proj"), instance: info1.instance)
+        _ = try await rpc(c1, 3, .importCommit(transfer: t1, commit: c1Head, size: bundle1.count), instance: info1.instance)
         _ = try await rpc(c2, 2, .upload(transfer: t2, chunk: bundle2), instance: info2.instance)
-        _ = try await rpc(c2, 3, .importSnapshot(transfer: t2, baseline: b2, size: bundle2.count, folder: "~/synced/rev-proj"), instance: info2.instance)
+        _ = try await rpc(c2, 3, .importCommit(transfer: t2, commit: c2Head, size: bundle2.count), instance: info2.instance)
 
-        // Both devices sync the workspace's one folder; the last sync is what's there.
-        guard case .syncedFolder(let prep1?) = try await rpc(c1, 4, .syncFolder(host: .init(), snapshot: b1.snapshot, branch: b1.branch, replacing: .init()), instance: info1.instance),
-              case .syncedFolder(let prep2?) = try await rpc(c2, 4, .syncFolder(host: .init(), snapshot: b2.snapshot, branch: b2.branch, replacing: .init()), instance: info2.instance) else {
-            Issue.record("sync failed"); return
+        // Both devices use the branch's one worktree, which only moves forward.
+        func ensure(_ handle: FileHandle, _ head: CommitID, _ instance: UUID) async throws -> EnsuredBranchWorktree? {
+            guard case .ensuredBranchWorktree(let made) = try await rpc(handle, 4, .ensureBranchWorktree(branch: "main", commit: head, root: "~/work", project: "rev-proj"), instance: instance) else { return nil }
+            return made
         }
-        #expect(prep1.path == prep2.path)
+        let prep1 = try #require(try await ensure(c1, c1Head, info1.instance)).status, prep2 = try #require(try await ensure(c2, c2Head, info2.instance)).status
+        #expect(prep1.path == prep2.path && prep2.head == c2Head)
+        #expect(try await ensure(c1, c1Head, info1.instance)?.relation == .remoteAhead)
         #expect(try String(contentsOfFile: prep1.path + "/file.txt", encoding: .utf8) == "v2\n")
+        let tree = Worktree(id: try #require(prep1.worktree), workspace: workspace, host: .init())
 
         // A run starts from what was sent.
-        guard case .run(let startInfo) = try await rpc(c1, 5, .start(worktree: prep1.worktree, task: RemoteTaskSpec(label: "check", command: "cat", args: ["file.txt"])), instance: info1.instance) else {
+        guard case .run(let startInfo) = try await rpc(c1, 5, .start(worktree: tree, task: RemoteTaskSpec(label: "check", command: "cat", args: ["file.txt"])), instance: info1.instance) else {
             Issue.record("start failed"); return
         }
-        #expect(startInfo.startSnapshot == b2.snapshot)
+        #expect(startInfo.startSnapshot != nil)
 
         // 5. HostTaskStore round-trip persistence & rerun replacement cleanup.
         let storeURL = URL(fileURLWithPath: home + "/HostTasks.json")
@@ -293,7 +295,7 @@ struct RemoteBuildTests {
         let record1 = HostTaskRecord(hostID: UUID(), hostName: "nuc", instance: info1.instance, run: startInfo.run,
                                      worktreePath: prep1.path, label: "check", command: "cat file.txt")
         taskStore.add(record1, for: "/tmp/proj")
-        let rerun = ExecutionRun(id: ProcessRunID(), worktree: prep1.worktree, kind: .task)
+        let rerun = ExecutionRun(id: ProcessRunID(), worktree: tree, kind: .task)
         let record2 = HostTaskRecord(hostID: record1.hostID, hostName: "nuc", instance: info1.instance, run: rerun,
                                      worktreePath: prep1.path, label: "check", command: "cat file.txt")
         taskStore.remove(record1.run.id, for: "/tmp/proj")
@@ -319,7 +321,7 @@ struct RemoteBuildTests {
 
         // Closing an active build disconnects before the result arrives. No second acknowledgement is needed.
         let slow = RemoteTaskSpec(label: "slow", command: "sleep", args: ["30"])
-        guard case .run(let running) = try await rpc(c2, 5, .start(worktree: prep2.worktree, task: slow),
+        guard case .run(let running) = try await rpc(c2, 5, .start(worktree: tree, task: slow),
                                                      instance: info2.instance) else {
             Issue.record("slow start failed"); return
         }
@@ -391,15 +393,13 @@ struct RemoteBuildTests {
         defer { connection.close() }
         #expect(connection.info?.capabilities.contains(.task) == true)
 
-        let b1 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        let report = try await connection.send(b1, folder: "~/" + name, root: repo)
-        let cleanup = report.project.cleanup
+        let cleanup = "rm -rf \"$HOME/\(name)\" ~/.pre/projects/" + workspace.value.uuidString.lowercased()
 
         do {
             // 1. First build: compiles both main.c and helper.c.
-            let host = UUID()
-            let p1 = try await connection.syncFolder(host: host, to: b1)
-            #expect(p1.changes == nil)
+            func ensure() async throws -> TestWorktree { try await connection.worktree(for: repo, in: workspace, root: name) }
+            let p1 = try await ensure()
+            #expect(p1.ensured.status.isClean)
             let run1 = try await connection.startTask(p1.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out1, res1) = try await waitForFinish(connection, run: run1.run.id)
             #expect(res1 == .exited(0))
@@ -411,19 +411,17 @@ struct RemoteBuildTests {
             #expect(gitRes == .exited(0) && gitOut.trimmingCharacters(in: .whitespacesAndNewlines) == headCommit)
 
             // 3. Unchanged rebuild: same folder and caches, compiles 0 files!
-            let p2 = try await connection.syncFolder(host: host, to: b1)
-            #expect(p2.updated == 0 && p2.path == p1.path)
+            let p2 = try await ensure()
+            #expect(p2.ensured.relation == .equal && p2.path == p1.path)
             let run2 = try await connection.startTask(p2.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out2, res2) = try await waitForFinish(connection, run: run2.run.id)
             #expect(res2 == .exited(0))
             #expect(!out2.contains("COMPILING main.c") && !out2.contains("COMPILING helper.c"))
 
             // 4. One-file rebuild: edit helper.c -> compiles ONLY helper.c, NOT main.c!
-            try Data("#include \"helper.h\"\nint helper_value(void) { return 42; }\n".utf8).write(to: repo.appending(path: "helper.c"))
-            let b2 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-            _ = try await connection.send(b2, folder: "~/" + name, root: repo)
-            let p3 = try await connection.syncFolder(host: host, to: b2)
-            #expect(p3.updated == 1 && p3.path == p1.path)
+            try await TestRepository.commit(["helper.c": "#include \"helper.h\"\nint helper_value(void) { return 42; }\n"], in: repo)
+            let p3 = try await ensure()
+            #expect(p3.ensured.relation == .equal && p3.path == p1.path)
             let run3 = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "make", command: "make"))
             let (out3, res3) = try await waitForFinish(connection, run: run3.run.id)
             #expect(res3 == .exited(0))
@@ -453,17 +451,16 @@ struct RemoteBuildTests {
                 _ = try await connection.startTask(p3.worktree, task: RemoteTaskSpec(label: "bad", command: "definitely-not-a-real-binary-xyz"))
             }
 
-            // 8. A host edit in the synced folder stays while other files go, until it's replaced.
+            // 8. A host edit holds the next commit until it's discarded; build output stays.
             _ = try await remote("echo '// host' >> '\(p1.path)/main.c'")
-            try Data("#include \"helper.h\"\nint helper_value(void) { return 43; }\n".utf8).write(to: repo.appending(path: "helper.c"))
-            let b3 = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-            _ = try await connection.send(b3, folder: "~/" + name, root: repo)
-            let kept = try await connection.syncFolder(host: host, to: b3)
-            #expect(kept.changes?.files.map(\.path) == ["main.c"] && kept.changes?.conflicts == 0 && !kept.isPaused && kept.updated == 1)
+            try await TestRepository.commit(["helper.c": "#include \"helper.h\"\nint helper_value(void) { return 43; }\n"], in: repo)
+            let kept = try await ensure().ensured
+            #expect(kept.relation == .localAhead && kept.hold == .uncommittedEdits && kept.status.changedFiles == 1)
             #expect(try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'").contains("// host"))
-            let replaced = try await connection.syncFolder(host: host, to: b3, replacing: .init(revision: try #require(kept.changes).revision))
-            #expect(replaced.changes == nil && replaced.updated == 1)
-            #expect(try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'").contains("return 43"))
+            let head = try CommitID(try await TestRepository.git("rev-parse", "HEAD", in: repo))
+            #expect(try await connection.resetBranchWorktree(kept.status, to: head).isClean)
+            let files = try await remote("cat '\(p1.path)/main.c' '\(p1.path)/helper.c'")
+            #expect(files.contains("return 43") && !files.contains("// host"))
             #expect(try await remote("ls '\(p1.path)/build'").contains("main.o"))
             let pClean = p1
 

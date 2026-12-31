@@ -152,7 +152,7 @@ struct TaskRunView: View {
                     .help("\(run.resolvedCommand)\n\(run.workingDirectory.path)")
                 Spacer(minLength: 8)
                 if run.host != .thisMac {
-                    Label(run.place.title, systemImage: run.worktree == nil ? "server.rack" : "arrow.triangle.branch")
+                    Label(run.placeTitle, systemImage: "server.rack")
                         .font(.caption)
                         .foregroundStyle(.paneSecondary)
                 } else {
@@ -169,7 +169,7 @@ struct TaskRunView: View {
 
             if let hostID = window.startingRemoteRuns[run.id] {
                 Divider()
-                HostStartingStatus(sync: window.hostSync, hostID: hostID, hostName: run.host.displayName)
+                HostStartingStatus(sync: window.hostBranches, hostID: hostID, hostName: run.host.displayName)
                     .font(.caption)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)

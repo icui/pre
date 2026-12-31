@@ -163,6 +163,7 @@ extension HostBranchSync {
     /// resolved there with a chat first. Once that's committed and here, merging again has no conflicts left.
     /// `preferred` is the host to look on first.
     public func merge(_ source: String, preferring preferred: UUID? = nil, _ context: HostBranchContext) async {
+        lastAnswer = .now
         do { try await inTurn { [self] in try await mergeNow(source, preferred, context) } } catch {
             if !Self.isDeclined(error) { await tell("Couldn’t Merge “\(source)”", error.localizedDescription) }
         }
@@ -259,23 +260,74 @@ extension HostBranchSync {
     /// The host refuses while anything runs there, and says what would be lost, which is then asked about.
     public func delete(_ branch: String, _ context: HostBranchContext, on host: ExecutionHostProfile) async {
         await act("Couldn’t Delete “\(branch)” from \(host.name)", on: host) { [self] in
+            let isHere = try await git.transfers.tip(branch, context.root) != nil
             guard await ask("Delete “\(branch)” from \(host.name)?",
-                            "Its folder and its branch are deleted there. The branch on this device stays, and running there again makes a new one. Chats that ran in it stay readable.",
+                            "Its folder and its branch are deleted there. " + (isHere ? "The branch on this device stays, and running there again makes a new one. " : "")
+                                + "Chats that ran in it stay readable.",
                             button: "Delete Worktree", isDestructive: true) == .accepted else { return }
-            do { try await deleteNow(branch, context.root, host, discardingWork: false) } catch HostConnectionError.failure(.worktreeHasWork(let work)) {
-                activity[host.id] = nil
-                guard await ask("Discard Work in “\(branch)”?", work, button: "Delete and Discard", isDestructive: true) == .accepted else { return }
-                try await deleteNow(branch, context.root, host, discardingWork: true)
-            }
+            try await deleteAsking(branch, context.root, host, git: context.root)
         }
     }
 
-    func deleteNow(_ branch: String, _ root: URL, _ host: ExecutionHostProfile, discardingWork: Bool) async throws {
+    /// `branch` was deleted here. Offers to delete its worktree from each host that has one, and then says what stayed and why.
+    public func offerDeletion(ofDeleted branch: String, _ context: HostBranchContext) async {
+        await offerDeletion(of: branch, in: context.root, git: context.root)
+    }
+
+    /// The checkout at `removed`, a linked worktree of `repository`, was deleted here. It was a project of its own on hosts, so nothing
+    /// else would offer to delete what it has there.
+    public func offerDeletion(ofCheckout removed: URL, in repository: URL) async {
+        await offerDeletion(of: nil, in: removed, git: repository)
+    }
+
+    /// `branch` is nil for all of them.
+    private func offerDeletion(of branch: String?, in root: URL, git repository: URL) async {
+        lastAnswer = .now
+        guard let approved = try? approvedHosts(root: root), !approved.isEmpty else { return }
+        let name = branch ?? root.lastPathComponent
+        var stayed: [String] = []
+        for host in approved {
+            func isListed(_ list: [BranchWorktreeStatus]) -> [BranchWorktreeStatus] { list.filter { branch == nil || $0.branch == branch } }
+            let isUnknown = worktrees[Key(root: root, host: host.id)] == nil || !isListed(worktrees(root: root, host: host.id)).isEmpty
+            do {
+                try await inTurn { [self] in
+                    defer { activity[host.id] = nil }
+                    let list = isListed(try await connected(root, host, "Checking \(host.name)…") { try await self.list(root, host, over: $0) })
+                    for status in list {
+                        activity[host.id] = nil
+                        guard !status.inUse, !status.isCommitting else {
+                            stayed.append("“\(status.branch)” on \(host.name): Something is still running there.")
+                            continue
+                        }
+                        guard await ask("Also Delete “\(status.branch)” from \(host.name)?",
+                                        "You deleted \(branch == nil ? "the checkout “\(name)”" : "this branch") on this device. This deletes the branch’s folder and branch there too. Chats that ran in it stay readable.",
+                                        button: "Delete Worktree", isDestructive: true, cancel: "Keep") == .accepted else { continue }
+                        do { try await deleteAsking(status.branch, root, host, git: repository) } catch { stayed.append("“\(status.branch)” on \(host.name): \(error.localizedDescription)") }
+                    }
+                }
+            } catch { if isUnknown { stayed.append("\(host.name): \(error.localizedDescription)") } }
+        }
+        guard !stayed.isEmpty else { return }
+        await tell("“\(name)” May Still Be on a Host", stayed.joined(separator: "\n\n") + (branch == nil ? "" : "\n\nYou can delete it later in Manage Host Worktrees."))
+    }
+
+    /// Deletes it, asking first when that would lose work.
+    private func deleteAsking(_ branch: String, _ root: URL, _ host: ExecutionHostProfile, git repository: URL) async throws {
+        do { try await deleteNow(branch, root, host, git: repository, discardingWork: false) } catch HostConnectionError.failure(.worktreeHasWork(let work)) {
+            activity[host.id] = nil
+            guard await ask("Discard Work in “\(branch)”?", work, button: "Delete and Discard", isDestructive: true) == .accepted else { return }
+            try await deleteNow(branch, root, host, git: repository, discardingWork: true)
+        }
+    }
+
+    /// `repository` is where Git runs here, when that isn't the project's own checkout.
+    func deleteNow(_ branch: String, _ root: URL, _ host: ExecutionHostProfile, git repository: URL? = nil, discardingWork: Bool) async throws {
+        let repository = repository ?? root
         try await connected(root, host, "Deleting “\(branch)”…") { connection in
             // The local branches, so commits on none of them count as work.
-            let haves = if let head = status(of: branch, root: root, host: host.id)?.head { try await git.transfers.known(head, root).tips } else { [CommitID]() }
+            let haves = if let head = status(of: branch, root: root, host: host.id)?.head { try await git.transfers.known(head, repository).tips } else { [CommitID]() }
             try await connection.removeBranchWorktree(branch, haves: haves, discardingWork: discardingWork)
-            await git.transfers.forget(host.id, branch, root)
+            await git.transfers.forget(host.id, branch, repository)
             forget(branch, root, host.id)
         }
     }

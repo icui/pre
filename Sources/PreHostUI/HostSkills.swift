@@ -7,14 +7,14 @@ public struct HostChatTarget {
     public let host: ExecutionHostProfile
     public let profile: String?
     public let executable: String?
-    /// The worktree it runs in, or nil for the synced copy.
-    public let worktree: ChosenWorktree?
+    /// The branch whose worktree it runs in, once it's known.
+    public let branch: String?
 
-    public init(host: ExecutionHostProfile, profile: String?, executable: String?, worktree: ChosenWorktree?) {
+    public init(host: ExecutionHostProfile, profile: String?, executable: String?, branch: String?) {
         self.host = host
         self.profile = profile
         self.executable = executable
-        self.worktree = worktree
+        self.branch = branch
     }
 }
 
@@ -30,13 +30,13 @@ public final class HostSkillStore: ObservableObject {
         let profile: String?
         let provider: ChatProvider
         /// A branch may have skills of its own.
-        let worktree: String?
+        let branch: String?
     }
 
     struct Listed {
         let skills: [AgentSkill]
         let loaded: Date
-        /// The project had a synced folder, so its own skills are included.
+        /// The project had a worktree there, so its own skills are included.
         let hasProject: Bool
     }
 
@@ -47,7 +47,7 @@ public final class HostSkillStore: ObservableObject {
     func catalog(_ catalog: SkillCatalog, folder: URL, target: HostChatTarget) -> SkillCatalog {
         var catalog = catalog
         for provider in [ChatProvider.claude, .codex] {
-            let key = Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: provider, worktree: target.worktree?.id)
+            let key = Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: provider, branch: target.branch)
             catalog.setNativeSkills(lists[key]?.skills ?? [], for: provider)
         }
         return catalog
@@ -66,13 +66,13 @@ public final class HostSkillStore: ObservableObject {
         loading.insert(key)
         defer { loading.remove(key) }
         guard let connection = try? await open(),
-              let found = try? await connection.agentSkills(for: provider, executable: executable, profile: key.profile, in: key.worktree) else { return nil }
+              let found = try? await connection.agentSkills(for: provider, executable: executable, profile: key.profile, inBranch: key.branch) else { return nil }
         let skills = found.map { $0.agentSkill(for: key.provider) }
         lists[key] = Listed(skills: skills, loaded: Date(), hasProject: hasProject)
         return skills
     }
 
-    /// The picker may predate the sync. Only this lookup can confirm a CLI skill for the turn.
+    /// The picker may predate the chat's worktree. Only this lookup can confirm a CLI skill for the turn.
     func resolve(_ names: [String], in catalog: SkillCatalog, key: Key, executable: String?,
                  over connection: HostConnection) async -> [AgentSkill] {
         var current = SkillCatalog(skills: catalog.skills.filter { $0.provider == nil })
@@ -111,18 +111,18 @@ public extension RemoteChatCoordinator {
         return session.pinnedSkills.filter { catalog.skill(named: $0, for: session.provider)?.isAvailable(for: session.provider) ?? true }
     }
 
-    /// Changes when the skills on offer may be others: another host, account or agent, the project's
-    /// first sync, or a skill being looked up.
+    /// Changes when the skills on offer may be others: another host, account or agent, the chat's
+    /// first message, or a skill being looked up.
     func hostSkillsKey(_ session: ChatSession, isChoosing: Bool) -> String {
         guard let target = hostChatTarget(session) else { return "" }
-        return [target.host.id.uuidString, target.worktree?.id ?? "", target.profile ?? "", session.provider.rawValue, session.place?.folder ?? "", "\(isChoosing)"]
+        return [target.host.id.uuidString, target.branch ?? "", target.profile ?? "", session.provider.rawValue, session.place?.folder ?? "", "\(isChoosing)"]
             .joined(separator: "|")
     }
 
     /// Asks the chat's host for its CLI's skills, unless it said recently.
     func refreshHostSkills(for session: ChatSession, isChoosing: Bool) {
         guard let (key, target) = hostSkills(session), let hosts = chatHosts else { return }
-        let store = HostSkillStore.shared, hasProject = session.place?.folder != nil || target.worktree != nil
+        let store = HostSkillStore.shared, hasProject = session.place?.folder != nil
         guard store.isStale(key, maxAge: isChoosing ? 30 : 300, needsProject: hasProject) else { return }
         let project = chatRoot.flatMap { try? HostProjectIDs.identity(for: $0) } ?? hosts.list.device
         // Not tied to the view that asked: closing it shouldn't drop the answer.
@@ -146,6 +146,6 @@ public extension RemoteChatCoordinator {
         // Antigravity can't list its own, so its chats offer only Pre's skills.
         guard anyProvider || [.claude, .codex].contains(session.provider),
               let target = hostChatTarget(session), let folder = chatWorkspace else { return nil }
-        return (HostSkillStore.Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: session.provider, worktree: target.worktree?.id), target)
+        return (HostSkillStore.Key(folder: folder, hostID: target.host.id, profile: target.profile, provider: session.provider, branch: target.branch), target)
     }
 }

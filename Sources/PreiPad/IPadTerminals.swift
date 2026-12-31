@@ -217,7 +217,7 @@ struct IPadTerminalPane: View {
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))
             }
-        } else if let start = model.terminals.session(entryID)?.starting, let sync = model.hostSync {
+        } else if let start = model.terminals.session(entryID)?.starting, let sync = model.hostBranches {
             HostTerminalStartingView(start, sync: sync) {
                 Button("Retry") { model.retryStartingTerminal(entryID) }.buttonStyle(.borderedProminent)
             }
@@ -251,7 +251,7 @@ struct IPadTerminalPane: View {
             model?.clearTerminalScrollback(entryID)
         }
 
-        let newTitle = record.place == .hostFolder
+        let newTitle = record.branch == nil
             ? "New Terminal Here"
             : "New Terminal on \(record.placeTitle)"
         let newTerminal = UIAction(title: newTitle, image: UIImage(systemName: "terminal")) { [weak model] _ in
@@ -362,8 +362,8 @@ extension IPadModel {
             self?.openHostPath(link, directory: remote.terminal?.directory ?? remote.record.path, in: remote.record)
         }
         hostTerminals[id] = terminal
-        let hostID = remote.record.hostID, worktree = remote.record.worktree
-        remote.onWorkEnded = { [weak self] in self?.noteHostWorkEnded(on: hostID, in: worktree) }
+        let hostID = remote.record.hostID
+        remote.onWorkEnded = { [weak self] in self?.noteHostWorkEnded(on: hostID) }
         remote.onStateChange = { [weak self, weak terminal] in
             // Not within the change itself: it can come from a view being made or closed.
             DispatchQueue.main.async {
@@ -394,7 +394,7 @@ extension IPadModel {
     func showTerminalOptions() {
         guard let root = workspace?.root, let hosts else { return }
         terminalOptions = TerminalOptionsModel(
-            hosts: hosts, hostID: runHost?.id, worktree: runWorktree, runsLocally: false,
+            hosts: hosts, hostID: runHost?.id, branch: git?.checkedOutBranch, runsLocally: false,
             shown: Set(terminals.sessions.compactMap { $0.host?.run.id }),
             project: {
                 #if canImport(PreGit)
@@ -408,34 +408,20 @@ extension IPadModel {
                 terminalOptions = nil
                 switch choice {
                 case .local: break
-                case .newOnHost(let host, let worktree): newHostTerminal(on: host, worktree: worktree)
+                case .newOnHost(let host, let branch): newHostTerminal(on: host, branch: branch)
                 case .attach(let record, let connection): openHostTerminal(record, over: connection)
                 }
             })
     }
 
-    /// Schedules a background sync after saving a file inside the project.
-    /// Always clears remembered uploaded drafts for the saved file.
-    func noteFileSaved(_ url: URL) {
-        guard let root = workspace?.root, let hostSync else { return }
-        let prefix = FileNode.canonical(root).path + "/"
-        let path = FileNode.canonical(url).path
-        guard path.hasPrefix(prefix) else { return }
-        let relative = String(path.dropFirst(prefix.count))
-        guard !GitSnapshot.isPrivate(relative) else { return }
-        hostSync.clearUploadedDrafts(in: root, savedPaths: [relative])
-        guard let host = runHost else { return }
-        hostSync.noteSaved(in: root, root: root, savedPaths: [relative], on: host)
-    }
-
-    /// A shell in `worktree`, or the synced folder (brought up to date first), or directly in `directory`
-    /// on `host` without syncing. Its pane or popup shows right away; the shell takes it over once it runs.
-    func newHostTerminal(on host: ExecutionHostProfile, directory: String? = nil, worktree: ChosenWorktree? = nil,
+    /// A shell in the worktree of `branch`, or of the branch checked out here, or directly in `directory`
+    /// on `host` without sending anything. Its pane or popup shows right away; the shell takes it over once it runs.
+    func newHostTerminal(on host: ExecutionHostProfile, directory: String? = nil, branch: String? = nil,
                          splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil,
                          fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         guard let root = workspace?.root else { return }
         let before = area
-        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, worktree: worktree, workingDirectory: root)
+        let session = terminals.add(startingOn: host.id, hostName: host.name, directory: directory, branch: directory == nil ? branch ?? git?.checkedOutBranch : nil, workingDirectory: root)
         if asPopup == true {
             showPopup(session.entry, fromSidebar: fromSidebar, sourceEntryID: sourceEntryID)
         } else if let edge {
@@ -453,7 +439,7 @@ extension IPadModel {
             message = "\(record.hostName) is no longer in Settings › Hosts."
             return
         }
-        newHostTerminal(on: host, directory: record.place == .hostFolder ? remotePath : nil, worktree: record.worktree)
+        newHostTerminal(on: host, directory: record.branch == nil ? remotePath : nil, branch: record.branch)
     }
 
     func clearTerminalScreen(_ id: SmartEntry.ID) {
@@ -484,7 +470,7 @@ extension IPadModel {
     /// `undo` is the main area before and after the terminal was shown, to go back to when the
     /// person declines a question.
     func connectStartingTerminal(_ id: SmartEntry.ID, undo: (before: MainAreaState, after: MainAreaState)? = nil) {
-        guard let root = workspace?.root, let hosts, let hostSync, let start = terminals.session(id)?.starting else { return }
+        guard let root = workspace?.root, let hosts, let hostBranches, let start = terminals.session(id)?.starting else { return }
         guard let host = hosts.list.hosts.first(where: { $0.id == start.hostID }) else {
             terminals.setFailure("\(start.hostName) is no longer in Settings › Hosts.", for: id)
             return
@@ -492,24 +478,23 @@ extension IPadModel {
         Task {
             do {
                 let connection: HostConnection
-                var ready: HostSync.Ready?
+                var ready: HostBranchSync.Ready?
                 if start.directory != nil {
                     let workspaceID = (try? HostProjectIDs.identity(for: git?.root ?? root)) ?? hosts.list.device
                     connection = try await hosts.backend.open(host, workspace: workspaceID) { _ in }
                 } else {
-                    let synced = try await hostSync.ready(for: root, on: host, worktree: start.worktree, purpose: .terminal,
-                                                          isWanted: { [weak self] in self?.terminals.session(id) != nil })
+                    let prepared = try await hostBranches.prepare(start.branch, on: host, for: .terminal, hostBranchContext(),
+                                                                  isWanted: { [weak self] in self?.terminals.session(id) != nil })
                     if git == nil { refreshGit() }
-                    connection = synced.connection
-                    ready = synced
+                    connection = prepared.connection
+                    ready = prepared
                 }
                 // The terminal may have closed meanwhile.
                 guard terminals.session(id) != nil else { return connection.close() }
                 let record: HostTerminalRecord
                 do {
                     if let ready {
-                        record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, place: .syncedFolder, chosen: start.worktree,
-                                                                host: host, over: connection)
+                        record = try await RemoteTerminal.start(in: ready.worktree, path: ready.path, branch: ready.branch, host: host, over: connection)
                     } else {
                         record = try await RemoteTerminal.start(inDirectory: start.directory ?? "", host: host, over: connection)
                     }
@@ -523,7 +508,7 @@ extension IPadModel {
                 renameInLayout(id, to: session.entry)
             } catch {
                 guard terminals.session(id) != nil else { return }
-                guard HostSync.isDeclined(error) else { return terminals.setFailure(error.localizedDescription, for: id) }
+                guard HostBranchSync.isDeclined(error) else { return terminals.setFailure(error.localizedDescription, for: id) }
                 let restores = undo.map { area == $0.after } ?? false
                 withAnimation(reduceMotion ? nil : Motion.spring) {
                     forgetHostTerminal(id)
@@ -585,8 +570,7 @@ extension IPadModel {
                 buffer: terminal?.view.getTerminal().getBufferAsData() ?? Data(),
                 hostID: record.hostID,
                 hostName: record.hostName,
-                hostPlace: record.place,
-                hostWorktree: record.worktree
+                hostBranch: record.branch
             )
             sidebarActivity.transfer(from: id, to: history.id)
             heldSidebarOrder = heldSidebarOrder?.map { $0 == id ? history.id : $0 }

@@ -110,10 +110,10 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
     public struct HostStart: Equatable, Sendable {
         public let hostID: UUID
         public let hostName: String
-        /// The folder on the host to open in; nil for the workspace's synced folder.
+        /// The folder on the host to open in; nil for the branch's worktree.
         public let directory: String?
-        /// The worktree to open in instead of the synced folder.
-        public let worktree: ChosenWorktree?
+        /// The branch whose worktree to open in, or nil for the one checked out here.
+        public let branch: String?
         /// Why it couldn't be opened.
         public fileprivate(set) var failure: String?
     }
@@ -146,7 +146,7 @@ public struct TerminalSession: Identifiable, Equatable, Sendable {
         }
         // Only host terminals that were renamed or are in a worktree need a detail; local paths stay in the pane header.
         let place = host.flatMap { record in
-            let parts = [title.hasPrefix(record.hostName) ? nil : record.hostName, record.worktree?.branch].compactMap { $0 }
+            let parts = [title.hasPrefix(record.hostName) ? nil : record.hostName, record.branch].compactMap { $0 }
             return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
         return SmartEntry(id: id, kind: .terminal, title: title, detail: place,
@@ -265,11 +265,11 @@ public struct TerminalSessions: Equatable, Sendable {
 
     /// Lists a shell that's about to be started on a host. `workingDirectory` is a local folder,
     /// for actions that need one meanwhile.
-    public mutating func add(startingOn hostID: UUID, hostName: String, directory: String?, worktree: ChosenWorktree? = nil,
+    public mutating func add(startingOn hostID: UUID, hostName: String, directory: String?, branch: String? = nil,
                              workingDirectory: URL) -> TerminalSession {
         let session = TerminalSession(id: Self.idPrefix + "starting:" + UUID().uuidString, title: freeTitle(hostName),
                                       workingDirectory: workingDirectory,
-                                      starting: .init(hostID: hostID, hostName: hostName, directory: directory, worktree: worktree),
+                                      starting: .init(hostID: hostID, hostName: hostName, directory: directory, branch: branch),
                                       state: .idle, command: nil)
         sessions.append(session)
         return session

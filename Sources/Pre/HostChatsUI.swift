@@ -4,12 +4,12 @@ import PreHostUI
 import PreWorkspaceUI
 import SwiftUI
 
-/// Chats whose agent runs on an execution host, in the workspace's synced folder there (step 8).
-/// Pre syncs, starts one run per message and follows it; the host's CLI, account and session do the
+/// Chats whose agent runs on an execution host, in the worktree of the branch they started on.
+/// Pre sends that branch's commits, starts one run per message and follows it; the host's CLI, account and session do the
 /// work and go on without this Mac.
 extension WorkspaceWindowModel: RemoteChatCoordinator {
     var chatWorkspace: URL? { mainFolder }
-    var chatRoot: URL? { syncedRoot }
+    var chatRoot: URL? { git?.root ?? mainFolder }
     var chatHosts: HostsModel? { ExecutionHostsModel.shared }
     func checkpointChats() { saveChats() }
     func remoteStateChanged(_ id: String) { remoteChatStates[id] = remoteChats[id]?.run.state }
@@ -26,17 +26,17 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         guard case .remote(let hostID, _) = chatPlace(session).host,
               let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return nil }
         return HostChatTarget(host: host, profile: chatProfileName(session), executable: try? hostExecutable(session.provider),
-                              worktree: chatPlace(session).worktree)
+                              branch: chatPlace(session).branch)
     }
 
     // MARK: Where a chat runs
 
-    /// Where the chat runs: fixed by its first message, and until then wherever Run on points.
+    /// Where the chat runs: fixed by its first message, and until then wherever Run on points, on the branch checked out here.
     func chatPlace(_ session: ChatSession) -> ChatPlace {
         session.place ?? {
             guard session.provider.agentProvider != nil else { return ChatPlace(host: .thisMac) }
-            let place = runDestinationPreference
-            return ChatPlace(host: place.host, worktree: place.worktree)
+            let host = runDestinationPreference.host
+            return ChatPlace(host: host, branch: host == .thisMac ? nil : git?.checkedOutBranch)
         }()
     }
 
@@ -48,23 +48,20 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         return place.title
     }
 
-    /// Opens Changes at Working Changes, where the synced copy and each worktree have a section.
-    func showChanges(of session: ChatSession) {
+    /// Opens Changes at Working Changes, which has each host's worktree of this branch and of the one `place` names, and lists other
+    /// branches with edits.
+    func showWorkingChanges(of place: ChatPlace? = nil) {
         guard let git else { return }
+        hostBranches.shown = place?.hostBranch
         UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
-        // Remote Changes shows one host at a time; worktrees have their own sections.
-        if let place = session.place, place.worktree == nil, let host = place.host.hostID { remoteChangesState.pickedHost = host }
-        openLink(git.changes(remoteCount: remoteChangeCount), from: session.id)
+        openLink(git.changes(remoteCount: remoteChangeCount))
     }
 
     /// Why the chat can't go on, or nil. A chat never moves to another host or back to this Mac.
     func chatPlaceProblem(_ session: ChatSession) -> String? {
-        let place = chatPlace(session)
-        if let problem = runHostProblem(place.host) {
-            return session.place == nil ? problem + " " + Self.chooseRunHostHint
-                : problem + " This chat ran there and can’t continue elsewhere. Its messages stay here; start a new chat to go on."
-        }
-        return runProblem(RunDestinationPreference(host: place.host, worktree: place.worktree))
+        guard let problem = runHostProblem(chatPlace(session).host) else { return nil }
+        return session.place == nil ? problem + " " + Self.chooseRunHostHint
+            : problem + " This chat ran there and can’t continue elsewhere. Its messages stay here; start a new chat to go on."
     }
 
     /// The account the chat's next message uses.
@@ -92,7 +89,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     }
 
     var hostWorkspaceID: Identity<Workspace> {
-        mainFolder.flatMap { try? HostProjectIDs.identity(for: syncedRoot ?? $0) }
+        mainFolder.flatMap { try? HostProjectIDs.identity(for: chatRoot ?? $0) }
             ?? ExecutionHostsModel.shared.list.device
     }
 
@@ -124,9 +121,6 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         HostAgentProfileStore.shared.note(profiles, on: hostID)
     }
 
-    /// The local folder a synced folder follows.
-    private var syncedRoot: URL? { git?.root ?? mainFolder }
-
     // MARK: Sending
 
     /// A turn that couldn't start, for a reason that isn't an error of the connection's.
@@ -134,7 +128,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         let errorDescription: String?
     }
 
-    /// Sends `draft` to the chat's host: sync, start the run, then follow its events. A message
+    /// Sends `draft` to the chat's host: send the branch's commits, start the run, then follow its events. A message
     /// that never got there goes back to the composer.
     func startHostTurn(_ id: SmartEntry.ID, _ draft: ChatDraft, on host: TaskHost, retryHistory: [ChatMessage]?) {
         guard let session = chats.session(id), let provider = session.provider.agentProvider, let hostID = host.hostID else { return }
@@ -174,17 +168,17 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         }
     }
 
-    /// Bring the synced folder up to date and start the turn there. Throws while it's certain that
+    /// Get the branch's worktree ready and start the turn there. Throws while it's certain that
     /// nothing was sent, or `HostConnectionError.uncertain` when it isn't.
     private func startHostRun(_ id: SmartEntry.ID, _ draft: ChatDraft, history: [ChatMessage], help: HelpPassage?, provider: AgentProvider,
                               hostID: UUID, for waiting: ChatTurnControl) async throws -> RemoteChat {
-        guard let mainFolder, let title = chats.session(id)?.title else { throw CancellationError() }
+        guard let title = chats.session(id)?.title else { throw CancellationError() }
         let hosts = ExecutionHostsModel.shared
         guard let host = hosts.list.hosts.first(where: { $0.id == hostID }) else {
             throw NotStarted(errorDescription: "The host is no longer in Settings › Hosts.")
         }
         let isWanted = { [weak self] in self?.chatControls[id] === waiting }
-        let ready = try await hostSync.ready(for: mainFolder, on: host, worktree: chats.session(id)?.place?.worktree, purpose: .chat(title), isWanted: isWanted)
+        let ready = try await hostBranches.prepare(chats.session(id)?.place?.branch, on: host, for: .chat(title), hostBranchContext(), isWanted: isWanted)
         let connection = ready.connection
         do {
             if git == nil { refreshGit(immediate: true) }
@@ -203,6 +197,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             chats.update(id) {
                 $0.prepareForTurn(under: account)
                 $0.place?.folder = ready.path
+                $0.place?.branch = ready.branch
                 if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
             }
             guard let session = chats.session(id) else { throw CancellationError() }
@@ -243,7 +238,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
             }
         } else {
             if let messageID { takeBack(messageID, draft, in: id) } else { chats.update(id) { $0.run.isRunning = false } }
-            if !HostSync.isDeclined(error) {
+            if !HostBranchSync.isDeclined(error) {
                 chats.update(id) { $0.messages.append(ChatMessage(role: .notice, text: "Not sent to \(host). \(error.localizedDescription)")) }
             }
         }
@@ -264,8 +259,6 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
                                account: AgentAccountBinding, startedAt: Date) async {
         chatTasks[id] = nil
         if restart { return startChatTurnOver(id, draft, history: history) }
-        // Updates to the folder waited for an editing turn. In any other, a command the person allowed
-        // may have changed files without reporting it; syncing notes those, so links to them can say so.
         if let session = chats.session(id), case .host(let hostID) = account.target,
            let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) {
             hostFilesChanged(in: session, on: host)
@@ -274,16 +267,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         await chatTurnEnded(id, provider: provider, account: account, startedAt: startedAt)
     }
 
-    func hostFilesChanged(in session: ChatSession, on host: ExecutionHostProfile) {
-        guard let mainFolder else { return }
-        if session.place?.worktree != nil {
-            // The synced copy had no part in it.
-            hostSync.noteWorktreeWorkEnded(root: syncedRoot, on: host.id)
-        } else {
-            hostSync.noteSaved(in: mainFolder, root: syncedRoot, savedPaths: [], on: host)
-            scheduleRemotePrefetch()
-        }
-    }
+    func hostFilesChanged(in session: ChatSession, on host: ExecutionHostProfile) { noteHostWorkEnded(on: host.id) }
 
     // MARK: Following
 
@@ -341,7 +325,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
     /// Stop a host's reply. It's over when the host says so; one that can't be reached goes on.
     func stopHostChat(_ id: SmartEntry.ID) {
         guard let chat = remoteChats[id] else {
-            // Still syncing: nothing was sent.
+            // Still getting ready: nothing was sent.
             chatTasks.removeValue(forKey: id)?.cancel()
             chatControls[id] = nil
             if let sent = chats.session(id)?.messages.last(where: { $0.role == .user }) {
@@ -362,33 +346,27 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
 
     // MARK: Links
 
-    /// Opens a file a host's agent linked: the one here, or the host's version when it may differ.
+    /// Opens a file a host's agent linked: the one here when it's the same, or the host's version.
     func openHostChatLink(_ url: URL, in session: ChatSession, host: String) -> Bool {
-        guard let folder = session.place?.folder, let root = syncedRoot else { return false }
+        guard let folder = session.place?.folder, let root = git?.root else { return false }
         switch ChatFileLink.fromHost(url, folder: folder, root: root) {
         case nil: return false
         case .elsewhere(let path, let line):
             openOutsideHostFile(path, line: line, on: session.place?.host.hostID, name: host)
-        case .local(let link, let path) where session.place?.worktree != nil:
-            openWorktreeFile(path, line: link.line, in: session.place?.worktree, on: session.place?.host.hostID)
         case .local(let link, let path):
-            openHostFile(link, path: path, on: session.place?.host.hostID, name: host, editedAt: session.hostChangeDate(of: path))
+            openHostFile(path, line: link.line, in: session.place)
         }
         return true
     }
 
     /// Opens a path a program printed in a terminal on a host. `directory` is the shell's current folder.
     func openHostPath(_ link: HostPathLink, directory: String, in record: HostTerminalRecord) {
-        switch link.target(in: directory, syncedFolder: record.place == .hostFolder ? nil : record.path) {
+        switch link.target(in: directory, worktree: record.branch == nil ? nil : record.path) {
         case .outside(let path):
             openOutsideHostFile(path, line: link.line, on: record.hostID, name: record.hostName)
-        case .synced(let path) where record.worktree != nil:
-            openWorktreeFile(path, line: link.line, in: record.worktree, on: record.hostID)
-        case .synced(let path):
-            guard let root = syncedRoot else { return }
-            // Anything in the terminal may just have changed it, so the host's version is checked first.
-            openHostFile(ChatFileLink(fileURL: root.appending(path: path, directoryHint: .notDirectory), line: link.line), path: path,
-                         on: record.hostID, name: record.hostName, editedAt: .now)
+        case .inWorktree(let path):
+            // Anything in the terminal may just have changed it.
+            openHostFile(path, line: link.line, in: ChatPlace(host: .remote(id: record.hostID, name: record.hostName), branch: record.branch), checksFirst: true)
         }
     }
 
@@ -396,57 +374,45 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         guard git != nil else {
             return presentRunError(title: "That File Is on \(name)", message: "Pre shows a host’s files only in a project with a Git repository. Read \(path) in a terminal there.")
         }
-        guard let hostID, hostSync.host(hostID) != nil else {
+        guard let hostID, ExecutionHostsModel.shared.list.hosts.contains(where: { $0.id == hostID }) else {
             return presentRunError(title: "That File Is on \(name)", message: "\(name) is no longer in Settings › Hosts, so Pre can’t read \(path).")
         }
-        showHostFile(path, line: line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry)
+        showHostFile(SmartEntry.HostFile(host: hostID, branch: nil, path: path), line: line)
     }
 
-    /// Opens a worktree's version of a file. The one here is on another branch.
-    func openWorktreeFile(_ path: String, line: Int?, in worktree: ChosenWorktree?, on hostID: UUID?) {
-        guard let root = git?.root, let worktree, let hostID, !path.isEmpty else { return NSSound.beep() }
-        let ref = SmartEntry.RemoteDiff(host: hostID, path: path, worktree: worktree.id)
-        remoteChangesState.showFile(ref, line: line, root: root)
-        fileModes[ref.entry.id] = .hostFile
-        openLink(ref.entry)
-    }
+    /// Opens a file a host's agent changed, by its path in the branch's worktree.
+    func openHostChange(_ path: String, line: Int, in session: ChatSession) { openHostFile(path, line: line, in: session.place) }
 
-    /// Opens a file a host's agent changed, by its path in the folder it ran in.
-    func openHostChange(_ path: String, line: Int, in session: ChatSession) {
-        if let worktree = session.place?.worktree { return openWorktreeFile(path, line: line, in: worktree, on: session.place?.host.hostID) }
-        guard let root = syncedRoot else { return }
-        openHostFile(ChatFileLink(fileURL: root.appending(path: path, directoryHint: .notDirectory), line: line), path: path,
-                     on: session.place?.host.hostID, name: session.place?.host.displayName ?? "the host",
-                     editedAt: session.hostChangeDate(of: path))
-    }
-
-    private func openHostFile(_ link: ChatFileLink, path: String, on hostID: UUID?, name host: String, editedAt: Date?) {
-        let isHere = FileManager.default.fileExists(atPath: link.fileURL.path)
-        guard let root = git?.root, let hostID, hostSync.hostsWithSyncedFolder(root: root).contains(where: { $0.id == hostID }) else {
-            if isHere { return openFileLink(link) }
-            return presentRunError(title: "\(path) Isn’t on This Mac", message: "It was in the synced copy on \(host), which this project no longer uses.")
+    /// Opens `path` of a branch's worktree: the file here when it's certainly the same, or the host's version. `checksFirst` reads the
+    /// worktree's state again before comparing.
+    private func openHostFile(_ path: String, line: Int?, in place: ChatPlace?, checksFirst: Bool = false) {
+        guard let root = git?.root, let place, let hostID = place.host.hostID, let branch = place.branch else { return NSSound.beep() }
+        let url = path.isEmpty ? root : root.appending(path: path, directoryHint: .checkFileSystem), local = ChatFileLink(fileURL: url, line: line)
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        guard !isFolder else { return openFileLink(local) }
+        guard let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else {
+            guard git?.checkedOutBranch == branch, FileManager.default.fileExists(atPath: url.path) else {
+                return presentRunError(title: "That File Is on \(place.host.displayName)", message: "\(place.host.displayName) is no longer in Settings › Hosts, so Pre can’t read \(path).")
+            }
+            return openFileLink(local)
         }
-        guard isHere else { return showHostFile(path, line: link.line, on: hostID, as: SmartEntry.RemoteDiff(host: hostID, path: path).entry) }
-        let url = FileNode.canonical(link.fileURL)
-        let entry = SmartEntry.file(url, relativeTo: containingFolder(of: url))
-        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return openFileLink(link) }
-        if hostSync.record(root: root, host: hostID).mayDiffer(path, editedAt: editedAt) {
-            return showHostFile(path, line: link.line, on: hostID, as: entry)
-        }
+        let there = HostBranchPlace(host: hostID, branch: branch)
+        let isBeingEdited = chats.sessions.contains { $0.isRunning && $0.place?.sharesFiles(with: place) == true && $0.hostEdits[path] != nil }
+        let context = hostBranchContext(root)
         Task {
-            // Syncing never compares an ignored file, such as a build log.
-            if await hostSync.isIgnored(path, root: root) {
-                showHostFile(path, line: link.line, on: hostID, as: entry)
+            if checksFirst { await hostBranches.refresh(context, on: host) }
+            if !isBeingEdited, await hostBranches.isSameHere(path, in: there, context) {
+                openFileLink(local)
             } else {
-                openFileLink(link)
+                showHostFile(SmartEntry.HostFile(there, path: path), line: line)
             }
         }
     }
 
-    private func showHostFile(_ path: String, line: Int?, on host: UUID, as entry: SmartEntry) {
-        remoteChangesState.showFile(path, on: host, line: line)
-        fileModes[entry.id] = .hostFile
-        openLink(entry)
+    private func showHostFile(_ file: SmartEntry.HostFile, line: Int?) {
+        hostChanges.show(file, line: line)
+        fileModes[file.entry.id] = .hostFile
+        openLink(file.entry)
     }
 }
 
@@ -455,7 +421,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
 /// Under a reply running on a host: what it's doing, or why Pre can't follow it now.
 struct HostChatStatus: View {
     @ObservedObject var window: WorkspaceWindowModel
-    @ObservedObject var sync: HostSync
+    @ObservedObject var sync: HostBranchSync
     let session: ChatSession
 
     var body: some View {

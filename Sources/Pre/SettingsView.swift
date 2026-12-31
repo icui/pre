@@ -22,7 +22,6 @@ extension SettingsCategoryID {
             case .editor: .editor
             case .keyboard: .keyboard
             case .environment: .environment
-            case .hosts: .hosts
             case .agents: .agents
             default: .general
             }
@@ -231,7 +230,6 @@ private struct SettingsContent: View {
         case .environment: environmentSections(context)
         case .hosts:
             ExecutionHostsSections()
-            RemotePrefetchSettingsSection(context: context)
         case .agents: agentsSections(context)
         case .profiles: AgentProfilesSections(settings: settings, window: window)
         case .skills:

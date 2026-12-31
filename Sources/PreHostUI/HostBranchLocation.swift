@@ -179,12 +179,14 @@ public struct HostBranchChatBadge: View {
     let host: String
     let branch: String
     let current: String?
+    let showsName: Bool
     let switchBranch: (String) -> Void
 
-    public init(host: String, branch: String, current: String?, switchBranch: @escaping (String) -> Void) {
+    public init(host: String, branch: String, current: String?, showsName: Bool = true, switchBranch: @escaping (String) -> Void) {
         self.host = host
         self.branch = branch
         self.current = current
+        self.showsName = showsName
         self.switchBranch = switchBranch
     }
 
@@ -211,7 +213,7 @@ public struct HostBranchChatBadge: View {
     private func label(_ text: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "server.rack")
-            Text(text).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220)
+            if showsName { Text(text).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220) }
         }
     }
 }

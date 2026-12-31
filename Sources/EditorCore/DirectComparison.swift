@@ -18,7 +18,7 @@ public final class DirectComparison: Sendable {
     }
 
     private static func capture(_ root: URL) async throws -> String {
-        try await GitBaselines.workingTree(at: root.path, head: GitSnapshot.head(root), untracked: .all, git: GitSnapshot.runner)
+        try await GitBaselines.workingTree(at: root.path, head: GitSnapshot.head(root), git: GitSnapshot.runner)
     }
 
     // Closing the app can end the main loop before deinit's asynchronous cleanup.

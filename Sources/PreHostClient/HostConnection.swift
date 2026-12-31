@@ -27,7 +27,7 @@ public enum HostConnectionError: Error, Equatable, LocalizedError {
             "Outcome unknown for operation \(id). Pre hasn’t repeated it. Check the host before deciding whether to try again."
         case .closed(let detail): "The connection to Pre Server closed. \(detail)"
         case .failure(.git(let message)), .failure(.worktreeHasWork(let message)), .failure(.folderUnavailable(let message)): message
-        case .failure(.folderHeld): "An agent is editing files there, so newer local edits aren’t included."
+        case .failure(.folderHeld): "An agent is editing files there. Try again when it’s done."
         case .failure(.agentProfilesChanged): "The agent profiles on the host changed meanwhile. Try again."
         case .failure(.invalidRequest(let message)): message
         case .failure(let failure): "Pre Server refused: \(failure)"
@@ -376,9 +376,9 @@ public final class HostConnection {
 
     /// Lists the skills `provider`'s CLI has installed on this host, or `nil` when it couldn't say.
     public func agentSkills(for provider: AgentProvider, executable: String? = nil, profile: String? = nil,
-                            in worktree: String? = nil) async throws -> [HostSkill]? {
+                            inBranch branch: String? = nil) async throws -> [HostSkill]? {
         guard case .agentSkills(let data) = try await call(
-            .agentSkills(provider: provider.rawValue, executable: executable, profile: profile, worktree: worktree)
+            .agentSkills(provider: provider.rawValue, executable: executable, profile: profile, branch: branch)
         ) else {
             throw HostConnectionError.unexpected("agentSkills")
         }
@@ -441,23 +441,9 @@ public final class HostConnection {
         }
     }
 
-    /// Send the baseline's objects the host's repository for this workspace doesn't have yet and
-    /// import them there. `folder` is where this workspace's synced folder goes. `check` runs
+    /// Send one commit with its history, for a worktree to be at or merge. No file as it is here goes with it. `check` runs
     /// before each step on the host and can stop there by throwing.
-    public func send(_ baseline: GitBaseline, folder: String, check: () throws -> Void = {},
-                     makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
-        try await send(check: check, makeBundle: makeBundle) { .importSnapshot(transfer: $0, baseline: baseline, size: $1, folder: folder) }
-    }
-
-    /// Send one commit with its history, for worktrees to start from or merge. No file as it is here goes with it. `folder` is
-    /// where the synced folder would go, for worktrees with generated names beside it.
-    public func send(commit: CommitID, folder: String? = nil, check: () throws -> Void = {},
-                     makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
-        try await send(check: check, makeBundle: makeBundle) { .importCommit(transfer: $0, commit: commit, size: $1, folder: folder) }
-    }
-
-    private func send(check: () throws -> Void, makeBundle: ([CommitID]) async throws -> Data?,
-                      importing: (UUID, Int) -> ServerRequest.Operation) async throws -> HostTransferReport {
+    public func send(commit: CommitID, check: () throws -> Void = {}, makeBundle: ([CommitID]) async throws -> Data?) async throws -> HostTransferReport {
         guard case .commits(let haves) = try await call(.haves) else { throw HostConnectionError.unexpected("haves") }
         let bundle = try await makeBundle(haves) ?? Data()
         let transfer = UUID()
@@ -469,82 +455,17 @@ public final class HostConnection {
             offset = end
         }
         try check()
-        guard case .project(let host) = try await performOnce(importing(transfer, bundle.count)) else { throw HostConnectionError.unexpected("import") }
+        guard case .project(let host) = try await performOnce(.importCommit(transfer: transfer, commit: commit, size: bundle.count)) else {
+            throw HostConnectionError.unexpected("import")
+        }
         return HostTransferReport(bytes: bundle.count, project: host)
     }
 
     // MARK: Worktrees
 
-    /// Make a worktree at a sent commit on the first of `names` that's free on the host.
-    public func createWorktree(host: UUID, at commit: CommitID, names: [String], baseBranch: String) async throws -> HostWorktree {
-        guard case .hostWorktree(let made) = try await performOnce(.createWorktree(host: Identity(host), commit: commit, names: names,
-                                                                                  baseBranch: baseBranch)) else {
-            throw HostConnectionError.unexpected("createWorktree")
-        }
-        return made
-    }
-
-    /// Commit what `listChanges` showed at `revision` on the worktree's branch, with the hooks active there.
-    public func commitWorktree(_ id: String, revision: CommitID, message: String, author: GitIdentity, skippingHooks: Bool) async throws -> HostCommitResult {
-        guard case .commitResult(let result) = try await performOnce(.commitWorktree(worktree: id, revision: revision, message: message, author: author,
-                                                                                     skippingHooks: skippingHooks)) else {
-            throw HostConnectionError.unexpected("commitWorktree")
-        }
-        return result
-    }
-
-    /// What to ask before committing what `listChanges` showed at `revision` in the synced folder.
-    public func checkSyncedCommit(_ revision: CommitID, paths: Set<String>?) async throws -> SyncedCommitCheck {
-        guard case .syncedCommitCheck(let check) = try await call(.checkSyncedCommit(revision: revision, paths: paths)) else {
-            throw HostConnectionError.unexpected("checkSyncedCommit")
-        }
-        return check
-    }
-
-    /// Commit it there, with the hooks active there.
-    public func commitSyncedFolder(_ revision: CommitID, leavingOut: Set<String>, message: String, author: GitIdentity, signingOff: Bool,
-                                   skippingHooks: Bool) async throws -> HostCommitResult {
-        guard case .commitResult(let result) = try await performOnce(.commitSyncedFolder(revision: revision, leavingOut: leavingOut.sorted(), message: message,
-                                                                                        author: author, signingOff: signingOff, skippingHooks: skippingHooks)) else {
-            throw HostConnectionError.unexpected("commitSyncedFolder")
-        }
-        return result
-    }
-
-    public func undoSyncedCommit(_ commit: CommitID) async throws { try await confirm(.undoSyncedCommit(commit: commit)) }
-
-    public func cancelCommit(in id: String) async throws {
-        guard case .ok = try await call(.cancelCommit(worktree: id)) else { throw HostConnectionError.unexpected("cancelCommit") }
-    }
-
-    public func settleHookAdditions(in id: String, commit: CommitID, undoing: Bool) async throws {
-        try await confirm(.settleHookAdditions(worktree: id, commit: commit, undoing: undoing))
-    }
-
-    /// Whether the worktree merges cleanly with a sent commit of the branch it started from.
-    public func checkMerge(_ id: String, target: CommitID) async throws -> HostMergeCheck {
-        guard case .mergeCheck(let check) = try await call(.checkMerge(worktree: id, target: target)) else { throw HostConnectionError.unexpected("checkMerge") }
-        return check
-    }
-
-    /// Merge a sent commit into the worktree. Conflicts stay there to resolve.
-    public func mergeBase(into id: String, target: CommitID, author: GitIdentity, reconnecting: CommitID?) async throws -> HostMergeCheck {
-        guard case .mergeCheck(let check) = try await performOnce(.mergeBase(worktree: id, target: target, author: author, reconnecting: reconnecting)) else {
-            throw HostConnectionError.unexpected("mergeBase")
-        }
-        return check
-    }
-
-    public func cancelMerge(in id: String) async throws { try await confirm(.cancelMerge(worktree: id)) }
-
-    /// Write a bundle of `commit`, on the worktree's own branch or made last in the synced folder, to `destination`, without what's reachable from `haves`.
-    public func downloadCommits(of worktree: String, at commit: CommitID, excluding haves: [CommitID], to destination: URL) async throws {
-        try await download(.exportCommits(worktree: worktree, commit: commit, haves: haves), to: destination)
-    }
-
     /// Write the bundle that `export` opens on the host to `destination`.
     func download(_ export: ServerRequest.Operation, to destination: URL) async throws {
-        guard case .ok = try await call(export) else { throw HostConnectionError.unexpected("exportCommits") }
+        guard case .ok = try await call(export) else { throw HostConnectionError.unexpected("exportBranchCommits") }
         try Data().write(to: destination)
         let file = try FileHandle(forWritingTo: destination)
         defer { try? file.close() }
@@ -556,42 +477,26 @@ public final class HostConnection {
         }
     }
 
-    /// Delete a worktree's ignored files.
-    public func cleanWorktree(_ id: String) async throws { try await confirm(.cleanWorktree(worktree: id)) }
-
-    public func removeWorktree(_ id: String, discardingChanges: Bool) async throws {
-        try await confirm(.removeWorktree(worktree: id, discardingChanges: discardingChanges))
-    }
-
-    public func removeIdleFolders() async throws { try await confirm(.removeIdleFolders) }
-
     func confirm(_ op: ServerRequest.Operation) async throws {
         guard case .ok = try await performOnce(op) else { throw HostConnectionError.unexpected("worktree") }
     }
 
-    /// Whether this workspace's synced folder can be `path`, or be moved there.
-    public func checkFolder(_ path: String, moving: Bool = false) async throws -> HostFolderCheck {
-        guard case .folderCheck(let check) = try await call(.checkFolder(path: path, moving: moving)) else { throw HostConnectionError.unexpected("checkFolder") }
-        return check
-    }
-
-    /// The start of a file on the host a person opened: `/…`, `~/…`, or a path in `worktree`, or in the
-    /// synced folder without one.
-    public func readFile(_ path: String, in worktree: String? = nil) async throws -> (data: Data, isTruncated: Bool) {
-        guard case .file(let data, let isTruncated, _) = try await call(.readFile(path: path, worktree: worktree)) else { throw HostConnectionError.unexpected("readFile") }
+    /// The start of a file on the host a person opened: `/…`, `~/…`, or a path in the worktree of `branch`.
+    public func readFile(_ path: String, inBranch branch: String? = nil) async throws -> (data: Data, isTruncated: Bool) {
+        guard case .file(let data, let isTruncated, _) = try await call(.readFile(path: path, branch: branch)) else { throw HostConnectionError.unexpected("readFile") }
         return (data, isTruncated)
     }
 
     /// Write all of a file on the host to `destination`, a piece at a time, or throw when it's larger
     /// than `limit` or changes meanwhile. `progress` hears the part received, from 0 to 1.
-    public func downloadFile(_ path: String, in worktree: String? = nil, to destination: URL, limit: Int64 = ServerProtocol.maxFileDownload,
+    public func downloadFile(_ path: String, inBranch branch: String? = nil, to destination: URL, limit: Int64 = ServerProtocol.maxFileDownload,
                              progress: (Double) -> Void) async throws {
         let file = try FileHandle(forWritingTo: destination)
         defer { try? file.close() }
         var received: Int64 = 0, first: HostFileStamp?
         while true {
             try Task.checkCancellation()
-            guard case .file(let data, let isTruncated, let stamp) = try await call(.readFile(path: path, worktree: worktree, offset: received)) else {
+            guard case .file(let data, let isTruncated, let stamp) = try await call(.readFile(path: path, branch: branch, offset: received)) else {
                 throw HostConnectionError.unexpected("readFile")
             }
             guard stamp == first ?? stamp else { throw HostFileDownloadError.changed }
@@ -604,46 +509,15 @@ public final class HostConnection {
         }
     }
 
-    /// A file in a worktree as it is now, before a revert.
-    public func readForRevert(_ path: String, in worktree: String) async throws -> HostRevertTarget {
-        guard case .revertTarget(let target) = try await call(.readForRevert(worktree: worktree, path: path)) else { throw HostConnectionError.unexpected("readForRevert") }
+    /// A file in a branch's worktree as it is now, before a revert.
+    public func readForRevert(_ path: String, inBranch branch: String) async throws -> HostRevertTarget {
+        guard case .revertTarget(let target) = try await call(.readForRevert(branch: branch, path: path)) else { throw HostConnectionError.unexpected("readForRevert") }
         return target
     }
 
-    /// Put a file in a worktree back to `contents`, or delete it when nil, if it still holds `expected`.
-    public func revertFile(_ path: String, in worktree: String, from expected: Data?, to contents: Data?) async throws {
-        try await confirm(.revertFile(worktree: worktree, path: path, expected: expected, contents: contents))
-    }
-
-    /// This workspace's synced folder as it is, or nil before its first sync.
-    public func syncedFolder(host: UUID) async throws -> SyncedFolder? {
-        guard case .syncedFolder(let folder) = try await call(.syncedFolder(host: Identity(host))) else {
-            throw HostConnectionError.unexpected("syncedFolder")
-        }
-        return folder
-    }
-
-    /// Bring the synced folder to a sent baseline. `replacing` is what the person agreed to lose
-    /// there. The reply's `changes` were kept, and nothing at all was written when `isPaused`.
-    public func syncFolder(host: UUID, to baseline: GitBaseline, replacing: HostReplacement = .init()) async throws -> SyncedFolder {
-        guard case .syncedFolder(let folder?) = try await performOnce(.syncFolder(host: Identity(host), snapshot: baseline.snapshot,
-                                                                                 branch: baseline.branch, replacing: replacing)) else {
-            throw HostConnectionError.unexpected("syncFolder")
-        }
-        return folder
-    }
-
-    /// Count `files`, by path with the version both sides have, as the host's own changes.
-    public func keepOnHost(_ files: [String: String], host: UUID) async throws {
-        guard case .syncedFolder(.some) = try await performOnce(.keepOnHost(host: Identity(host), files: files)) else { throw HostConnectionError.unexpected("keepOnHost") }
-    }
-
-    /// Move the synced folder to `folder` with everything in it.
-    public func moveSyncedFolder(host: UUID, to folder: String) async throws -> SyncedFolder {
-        guard case .syncedFolder(let moved?) = try await performOnce(.moveSyncedFolder(host: Identity(host), folder: folder)) else {
-            throw HostConnectionError.unexpected("moveSyncedFolder")
-        }
-        return moved
+    /// Put a file in a branch's worktree back to `contents`, or delete it when nil, if it still holds `expected`.
+    public func revertFile(_ path: String, inBranch branch: String, from expected: Data?, to contents: Data?) async throws {
+        try await confirm(.revertFile(branch: branch, path: path, expected: expected, contents: contents))
     }
 
     /// Start a noninteractive task in a verified worktree on the host. A lost start reply is
@@ -653,12 +527,6 @@ public final class HostConnection {
             throw HostConnectionError.unexpected("start")
         }
         return info
-    }
-
-    /// This project's managed worktrees on the host.
-    public func worktrees() async throws -> [ManagedWorktreeStatus] {
-        guard case .worktrees(let list) = try await call(.worktrees) else { throw HostConnectionError.unexpected("worktrees") }
-        return list
     }
 
     private var lastError: String {

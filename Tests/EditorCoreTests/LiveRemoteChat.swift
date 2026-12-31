@@ -27,10 +27,7 @@ struct LiveRemoteChat {
             return out.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let repo = scratch.appending(path: "src")
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-        try await GitTransfer.initialize(repo)
-        func write(_ text: String, _ file: String) throws { try Data(text.utf8).write(to: repo.appending(path: file)) }
-        try write("one\ntwo\nthree\n", "notes.txt")
+        try await TestRepository.make(at: repo, ["notes.txt": "one\ntwo\nthree\n"])
 
         let workspace = Identity<Workspace>(), hostID = UUID()
         let host = ExecutionHostProfile(id: hostID, name: alias, address: .alias(alias))
@@ -46,14 +43,10 @@ struct LiveRemoteChat {
                                                                 "FAKE_CLAUDE_STDIN_LOG": bin + "/stdin"]))
         after = try await connection.saveAgentProfiles(after, replacing: before)
         let account = AgentAccountBinding.host(hostID, profile: name)
-        var projectCleanup = "true", sessions: Set<String> = []
+        let projectCleanup = "rm -rf \"$HOME/\(name)\" ~/.pre/projects/" + workspace.value.uuidString.lowercased()
+        var sessions: Set<String> = []
 
-        func sync() async throws -> SyncedFolder {
-            let preview = try await GitTransfer.preview(workspace: repo)
-            let baseline = try await GitTransfer.capture(preview, untracked: preview.untracked)
-            projectCleanup = try await connection.send(baseline, folder: "~/" + name, root: repo).project.cleanup
-            return try await connection.syncFolder(host: hostID, to: baseline)
-        }
+        func sync() async throws -> TestWorktree { try await connection.worktree(for: repo, in: workspace, host: hostID, root: name) }
         func until(_ what: String, _ done: () -> Bool) async throws {
             for _ in 0..<750 { if done() { return }; try await Task.sleep(for: .milliseconds(20)) }
             Issue.record("timed out: \(what)")
@@ -84,7 +77,7 @@ struct LiveRemoteChat {
             chat.run.attach()
             return (turn, chat, control)
         }
-        func start(_ text: String, _ permission: AgentPermissionLevel = .ask, in folder: SyncedFolder, resume: String? = nil, plan: UUID? = nil) async throws -> HostTaskRecord {
+        func start(_ text: String, _ permission: AgentPermissionLevel = .ask, in folder: TestWorktree, resume: String? = nil, plan: UUID? = nil) async throws -> HostTaskRecord {
             let request = ChatTurnRequest(history: [], message: ChatDraft(text: text, permission: permission), resumeSessionID: resume)
             return try await RemoteChat.start(HostChatTurn(provider: .claude, executable: "fake-claude-server.sh", request: request, planSession: plan),
                                               in: folder.worktree, path: folder.path, account: account, host: host, over: connection)
@@ -99,7 +92,7 @@ struct LiveRemoteChat {
             _ = try await remote(projectCleanup + "; rm -rf '\(bin)'")
         }
         do {
-            var folder = try await sync()
+            let folder = try await sync()
             // An approval outlives the connection; it's asked once and answered once.
             let record = try await start("ask me", in: folder)
             let (first, chat, _) = follow(record)
@@ -125,13 +118,13 @@ struct LiveRemoteChat {
             #expect(hello.text.hasPrefix("Reply 3 from"), "\(hello.text)")
             #expect(try await remote("grep -c '^launch' '\(bin)/launches'") == "1")
 
-            // An editing turn: its files stay after the next sync.
+            // An editing turn: its files stay, and hold the next commit.
             let (edits, _, _) = follow(try await start("edit files", .acceptEdits, in: folder), .acceptEdits)
             try await until("edited") { edits.isOver }
-            try write("local\n", "local.txt")
-            folder = try await sync()
-            #expect(Set(folder.hostPaths) == ["notes.txt", "docs/summary.md", "config.txt"] && !folder.isPaused)
-            #expect(try await remote("cat '\(folder.path)/local.txt' && sed -n 3p '\(folder.path)/notes.txt'") == "local\nline 3 (edited by the agent)")
+            try await TestRepository.commit(["local.txt": "local\n"], in: repo)
+            let kept = try await sync().ensured
+            #expect(kept.hold == .uncommittedEdits && kept.status.changedFiles == 3)
+            #expect(try await remote("sed -n 3p '\(folder.path)/notes.txt'") == "line 3 (edited by the agent)")
 
             // Its plan tools answer here, as a proposal for review.
             let store = PlanStore(workspace: repo)

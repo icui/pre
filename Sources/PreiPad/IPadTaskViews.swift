@@ -45,7 +45,7 @@ struct IPadTaskView: View {
             if let run = model.taskRuns.run(entryID) {
                 VStack(spacing: 0) {
                     header(run)
-                    if let hostID = model.startingRemoteRuns[run.id], let sync = model.hostSync {
+                    if let hostID = model.startingRemoteRuns[run.id], let sync = model.hostBranches {
                         Divider()
                         HostStartingStatus(sync: sync, hostID: hostID, hostName: run.host.displayName)
                             .font(.caption)
@@ -121,7 +121,7 @@ struct IPadTaskView: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                 HStack(spacing: 6) {
-                    Text("\(run.place.title) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
+                    Text("\(run.placeTitle) · \(WindowProblems.displayPath(for: run.workingDirectory, workspaceRoot: model.workspace?.root))")
                 }
                 .font(.caption)
                 .foregroundStyle(.paneSecondary)
@@ -515,10 +515,6 @@ struct IPadTaskPromptModifier: ViewModifier {
             case .approve(let approval):
                 Button(approval.place.title("Run")) { model.approve(approval) }
                 Button("Cancel", role: .cancel) {}
-            case .includeDrafts(let approval, _):
-                Button("Include Unsaved Changes") { model.confirmDrafts(approval, include: true) }
-                Button("Use Saved Files") { model.confirmDrafts(approval, include: false) }
-                Button("Cancel", role: .cancel) {}
             case .needsHost(let task):
                 ForEach(model.hosts?.list.hosts ?? []) { host in
                     Button("Run on \(host.name)") { model.runTask(task, choosing: host) }
@@ -551,9 +547,6 @@ struct IPadTaskPromptModifier: ViewModifier {
 
                 Pre remembers your approval for this task in this project on this host until the task changes.
                 """)
-            case .includeDrafts(_, let count):
-                Text((count == 1 ? "1 open file has" : "\(count) open files have")
-                     + " unsaved changes. It can use them or the saved files. Your editors stay unsaved either way.")
             case .unconfirmedStop(let record):
                 Text("The build may still be running on \(record.hostName). Keep it to try again later, or remove it from this iPad and lose the ability to reconnect.")
             case .closeRunning:
@@ -578,8 +571,6 @@ struct IPadTaskPromptModifier: ViewModifier {
         switch model.taskPrompt {
         case .approve(let approval)?:
             approval.task.source == .detected ? "Run detected task “\(approval.task.label)”?" : "Run workspace task “\(approval.task.label)”?"
-        case .includeDrafts(let approval, _)?:
-            "Include unsaved changes for “\(approval.task.label)”?"
         case .needsHost?: "Choose Host"
         case .unconfirmedStop(let record)?: "Couldn’t confirm that “\(record.label)” stopped."
         case .closeRunning(_, let label)?: "Terminate the running process in “\(label)”?"

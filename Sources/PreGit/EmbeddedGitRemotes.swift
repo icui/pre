@@ -262,9 +262,8 @@ extension GitRepository {
     }
 
     /// Checks out `target`'s tree (refusing over local changes it would overwrite, and with `keepingIgnored` over
-    /// ignored files too), then moves `ref` there. Files in `settled` stay as they are, and only the index gets those versions.
-    func fastForward(_ ref: String, to target: git_oid, message: String, keepingIgnored: Bool = false,
-                     settled: [(path: String, version: String)] = []) throws {
+    /// ignored files too), then moves `ref` there.
+    func fastForward(_ ref: String, to target: git_oid, message: String, keepingIgnored: Bool = false) throws {
         var target = target
         var commit: OpaquePointer?
         try GitError.check(git_object_lookup(&commit, pointer, &target, GIT_OBJECT_COMMIT))
@@ -272,20 +271,7 @@ extension GitRepository {
         var checkout = git_checkout_options()
         try GitError.check(git_checkout_options_init(&checkout, UInt32(GIT_CHECKOUT_OPTIONS_VERSION)))
         checkout.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | (keepingIgnored ? GIT_CHECKOUT_DONT_OVERWRITE_IGNORED.rawValue : 0)
-        if settled.isEmpty {
-            try GitError.check(git_checkout_tree(pointer, commit, &checkout))
-        } else {
-            let paths = Set(try changedPaths(to: target)).subtracting(settled.map(\.path))
-            // No paths would mean all of them.
-            if !paths.isEmpty {
-                checkout.checkout_strategy |= GIT_CHECKOUT_DISABLE_PATHSPEC_MATCH.rawValue
-                try Self.withStrarray(paths.sorted()) {
-                    checkout.paths = $0.pointee
-                    try GitError.check(git_checkout_tree(pointer, commit, &checkout))
-                }
-            }
-            try stage(settled)
-        }
+        try GitError.check(git_checkout_tree(pointer, commit, &checkout))
         var updated: OpaquePointer?
         try GitError.check(git_reference_create(&updated, pointer, ref, &target, 1, message))
         git_reference_free(updated)

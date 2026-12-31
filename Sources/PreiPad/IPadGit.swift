@@ -11,9 +11,8 @@ import PreSSH
 
 /// Confirmation prompts for destructive Git actions on iPad. Cancel is always the default.
 enum IPadGitConfirmation: Identifiable {
-    /// `reach`: the synced copies that follow the discard.
-    case discard([GitChange], reach: RemoteChangesState.DiscardReach)
-    case discardHunk(path: String, patch: Data, reach: RemoteChangesState.DiscardReach)
+    case discard([GitChange])
+    case discardHunk(path: String, patch: Data)
     case abort(GitOperation)
     case deleteBranch(name: String, force: Bool)
     case takeConflictSide(change: GitChange, choice: GitConflictChoice)
@@ -24,8 +23,8 @@ enum IPadGitConfirmation: Identifiable {
 
     var id: String {
         switch self {
-        case .discard(let changes, _): "discard:\(changes.map(\.path).joined(separator: ","))"
-        case .discardHunk(let path, _, _): "discardHunk:\(path)"
+        case .discard(let changes): "discard:\(changes.map(\.path).joined(separator: ","))"
+        case .discardHunk(let path, _): "discardHunk:\(path)"
         case .abort(let op): "abort:\(op)"
         case .deleteBranch(let name, let force): "deleteBranch:\(name):\(force)"
         case .takeConflictSide(let change, let choice): "takeSide:\(change.path):\(choice == .ours)"
@@ -38,9 +37,9 @@ enum IPadGitConfirmation: Identifiable {
     /// The same wording as the Mac's confirmation sheets.
     private var prompt: GitDiscard.Prompt {
         switch self {
-        case .discard(let changes, let reach):
-            reach.prompt(for: changes) ?? .init(message: "There is nothing to discard.", information: "", confirmTitle: "OK")
-        case .discardHunk(let path, _, let reach): reach.hunkPrompt(file: path)
+        case .discard(let changes):
+            GitDiscard.prompt(for: changes) ?? .init(message: "There is nothing to discard.", information: "", confirmTitle: "OK")
+        case .discardHunk(let path, _): GitDiscard.hunkPrompt(file: path)
         case .abort(let operation): GitPrompts.abort(operation)
         case .deleteBranch(let name, let force): GitPrompts.deleteBranch(name, unmerged: force)
         case .takeConflictSide(let change, let choice):
@@ -317,31 +316,12 @@ extension IPadModel: GitChangesModel {
         commitMessageTask?.cancel()
         commitMessageTask = nil
         isGeneratingCommitMessage = false
-        remoteChanges.reset()
+        hostChanges.reset()
+        hostBranches?.shown = nil
         gitRevision += 1
     }
 
-    // MARK: Remote Prefetch & On-Device Commit Messages
-
-    func isHostBusy(_ hostID: UUID) -> Bool {
-        chats.sessions.contains { $0.isRunning && $0.place?.host.hostID == hostID && $0.place?.worktree == nil }
-            || remoteTasks.contains { id, remote in
-                remote.record.hostID == hostID && remote.record.worktree == nil && taskRuns.run(id)?.isRunning == true
-            }
-    }
-
-    func scheduleRemotePrefetch() {
-        guard let root = git?.root, let hostSync else { return }
-        remoteChanges.scheduleBackgroundPrefetch(
-            sync: hostSync,
-            root: root,
-            chosenHost: runHost?.id,
-            drafts: { [weak self] in self?.unsavedDrafts(in: root) ?? [:] },
-            policy: settings.remotePrefetchPolicy,
-            isHostBusy: { [weak self] hostID in self?.isHostBusy(hostID) ?? false },
-            onReady: { [weak self] in self?.draftHostCommitMessage() }
-        )
-    }
+    // MARK: On-Device Commit Messages
 
     var intelligenceProvider: any InterfaceIntelligenceProvider {
         guard settings.bool(for: .intelligenceEnabled) else {
@@ -431,8 +411,7 @@ extension IPadModel: GitChangesModel {
     }
 
     var branchChangesContext: BranchChangesContext {
-        BranchChangesContext(git: git, service: gitService, revision: gitRevision, defaultBranch: settings.configuredDefaultBranch,
-                             targets: { [weak self] worktree in self?.git.flatMap { self?.hostSync?.branchTarget(worktree, root: $0.root) } })
+        BranchChangesContext(git: git, service: gitService, revision: gitRevision, defaultBranch: settings.configuredDefaultBranch)
     }
 
     func scheduleAutoCommitMessageIfNeeded() {
@@ -581,14 +560,9 @@ extension IPadModel: GitChangesModel {
 
     // MARK: Writes
 
-    /// A write that `movesBranch` is refused while a remote commit is being made.
     @discardableResult
-    func runGitWrite<T>(movesBranch: Bool = false, _ action: @escaping @Sendable (any GitService) async throws -> T,
+    func runGitWrite<T>(_ action: @escaping @Sendable (any GitService) async throws -> T,
                         reloadFiles: Bool = false) async -> T? {
-        if movesBranch, isCommittingRemoteChanges {
-            gitActionError = GitServiceError.committingRemoteChanges.message
-            return nil
-        }
         guard let service = gitService else {
             gitActionError = gitRepositoryError ?? "No Git repository is open."
             return nil
@@ -643,25 +617,12 @@ extension IPadModel: GitChangesModel {
     }
 
     func requestDiscardHunk(path: String, patch: Data) {
-        gitConfirmation = .discardHunk(path: path, patch: patch, reach: discardReach(of: [path]))
-    }
-
-    private func discardReach(of paths: [String], untracked: [String] = []) -> RemoteChangesState.DiscardReach {
-        guard let root = git?.root, let hostSync else { return .init() }
-        return remoteChanges.discardReach(of: paths, untracked: untracked, root: root, chosenHost: runHost?.id, sync: hostSync)
+        gitConfirmation = .discardHunk(path: path, patch: patch)
     }
 
     func discard(_ changes: [GitChange]) {
         guard !changes.isEmpty else { return }
-        gitConfirmation = .discard(changes, reach: discardReach(of: changes.map(\.path), untracked: GitDiscard.untracked(changes)))
-    }
-
-    func shouldCheckOut(_ name: String) async -> Bool {
-        guard let root = git?.root, name != git?.status.branch else { return false }
-        let local = await hostSync?.shouldCheckOut(name, root: root) {
-            if git?.root == root { chooseRunHost($0.id, worktree: $1) }
-        }
-        return local != false && git?.root == root
+        gitConfirmation = .discard(changes)
     }
 
     func commit(thenPush: Bool) {
@@ -693,19 +654,9 @@ extension IPadModel: GitChangesModel {
         }
     }
 
-    /// A commit made on a host is on the branch here.
-    func noteHostCommit(_ made: MadeCommit, on host: UUID) {
-        gitActionError = nil
-        remoteChanges.noteCommitted(made.message, on: host)
-        lastCommit = made
-        refreshGit()
-        guard let root = git?.root, let service = gitService else { return }
-        Task { await markCommittedChatReviews(in: root, service: service, amendedFrom: nil) }
-    }
-
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
-    /// the commit just made and have no remaining uncommitted changes or unretrieved host changes.
-    private func markCommittedChatReviews(
+    /// the commit just made and have no remaining uncommitted changes.
+    func markCommittedChatReviews(
         in root: URL,
         service: any GitService,
         amendedFrom: String?
@@ -739,11 +690,7 @@ extension IPadModel: GitChangesModel {
         if updated.markReviewedForCommit(
             committedPaths: committedPaths,
             dirtyPaths: dirtyPaths,
-            normalize: { canonical(resolvedRoot, $0) },
-            normalizeHostPath: { canonical(resolvedRoot, $0) },
-            isPendingOnHost: { [hostSync] hostID, path, editedAt in
-                hostSync?.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root) ?? true
-            }
+            normalize: { canonical(resolvedRoot, $0) }
         ) > 0 {
             chats = updated
             saveChats()
@@ -776,7 +723,7 @@ extension IPadModel: GitChangesModel {
         let previous = made.previous
         let restoredMessage = made.message
         Task {
-            guard await runGitWrite(movesBranch: true, { service in
+            guard await runGitWrite({ service in
                 let current = try await service.status()
                 guard current.branch == branch, current.oid == hash else {
                     throw GitServiceError.failed("The branch or its latest commit changed. Nothing was undone.")
@@ -793,7 +740,7 @@ extension IPadModel: GitChangesModel {
     func undoHeadCommit(_ hash: String) {
         guard let git, git.status.oid == hash, git.operation == nil else { return }
         Task {
-            guard let detail = await runGitWrite(movesBranch: true, { service -> GitCommitDetail in
+            guard let detail = await runGitWrite({ service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
                 try await service.undoCommit(previous: detail.parents.first)
                 return detail
@@ -805,7 +752,7 @@ extension IPadModel: GitChangesModel {
 
     func switchBranch(_ name: String) {
         guard git?.status.branch != name else { return }
-        Task { await runGitWrite(movesBranch: true, { try await $0.switchBranch(name) }, reloadFiles: true) }
+        Task { await runGitWrite({ try await $0.switchBranch(name) }, reloadFiles: true) }
     }
 
     func newBranch() {
@@ -826,20 +773,25 @@ extension IPadModel: GitChangesModel {
         let start = newBranchStart
         guard !name.isEmpty else { return }
         isCreatingBranch = false
-        Task { await runGitWrite(movesBranch: true, { try await $0.createBranch(name, at: start) }, reloadFiles: start != nil) }
+        Task { await runGitWrite({ try await $0.createBranch(name, at: start) }, reloadFiles: start != nil) }
     }
 
-    /// Merges `name` into the current branch. Conflicts leave the merge in progress, which Changes shows.
+    /// Merges `name` into the current branch. Conflicts leave the merge in progress, which Changes shows, or can be
+    /// resolved first in the branch's worktree on a host.
     func mergeBranch(_ name: String) {
         guard name != git?.status.branch, git?.operation == nil else { return }
-        Task { await runGitWrite(movesBranch: true, { try await $0.merge(name) }, reloadFiles: true) }
+        gitActionError = nil
+        Task {
+            guard let hostBranches, let context = try? await hostBranchContext() else { return }
+            await hostBranches.merge(name, preferring: runHost?.id, context)
+        }
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
         let ref = ref.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !ref.isEmpty, git?.operation == nil else { return }
-        Task { await runGitWrite(movesBranch: true, { try await $0.cherryPick(ref) }, reloadFiles: true) }
+        Task { await runGitWrite({ try await $0.cherryPick(ref) }, reloadFiles: true) }
     }
 
     func promptCherryPick() {
@@ -864,10 +816,6 @@ extension IPadModel: GitChangesModel {
 
     /// Fast-forwards, or merges and commits; a conflict leaves the merge in Changes.
     func pull() {
-        guard !isCommittingRemoteChanges else {
-            gitActionError = GitServiceError.committingRemoteChanges.message
-            return
-        }
         Task { await runRemote("Pulling…", retry: { [weak self] in self?.pull() }, reloadFiles: true) { try await $0.pull() } }
     }
 
@@ -1059,7 +1007,7 @@ extension IPadModel: GitChangesModel {
     func confirmGitAction(_ confirmation: IPadGitConfirmation) {
         gitConfirmation = nil
         switch confirmation {
-        case .discard(let changes, let reach):
+        case .discard(let changes):
             let tracked = changes.filter { $0.worktree != "?" && !$0.conflicted && $0.worktree != "." }
             let untracked = changes.filter { $0.worktree == "?" }
             let root = git?.root
@@ -1084,14 +1032,9 @@ extension IPadModel: GitChangesModel {
                     refreshContents()
                     refreshGit()
                 }
-                if let root, let hostSync { reach.sync(hostSync, root: root) }
             }
-        case .discardHunk(_, let patch, let reach):
-            let root = git?.root
-            Task {
-                guard await runGitWrite({ try await $0.discardHunk(patch) }, reloadFiles: true) != nil else { return }
-                if let root, let hostSync { reach.sync(hostSync, root: root) }
-            }
+        case .discardHunk(_, let patch):
+            Task { await runGitWrite({ try await $0.discardHunk(patch) }, reloadFiles: true) }
         case .abort:
             Task {
                 guard await runGitWrite({ try await $0.abortOperation() }, reloadFiles: true) != nil else { return }
@@ -1102,7 +1045,7 @@ extension IPadModel: GitChangesModel {
             stageNow(changes)
         case .revertTo(let hash, let subject):
             Task {
-                guard await runGitWrite(movesBranch: true, { try await $0.revertTo(hash) }, reloadFiles: true) != nil else { return }
+                guard await runGitWrite({ try await $0.revertTo(hash) }, reloadFiles: true) != nil else { return }
                 if GitCommit.isBlank(commitMessage) { commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject) }
             }
         case .deleteBranch(let name, let force):
@@ -1112,6 +1055,7 @@ extension IPadModel: GitChangesModel {
                 do {
                     try await service.deleteBranch(name, force: force)
                     refreshGit()
+                    if let context = try? await hostBranchContext() { await hostBranches?.offerDeletion(ofDeleted: name, context) }
                 } catch GitServiceError.unmerged {
                     gitConfirmation = .deleteBranch(name: name, force: true)
                 } catch {

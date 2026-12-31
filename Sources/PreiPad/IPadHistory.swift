@@ -214,9 +214,8 @@ struct IPadTerminalHistoryPane: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
                 if let host = matchingHost {
-                    let isHostFolder = history.hostPlace == .hostFolder
-                    Button(isHostFolder ? "New Terminal Here" : "New Terminal on \(RunDestinationPreference(host: .remote(id: host.id, name: host.name), worktree: history.hostWorktree).title)") {
-                        model.newHostTerminal(on: host, directory: isHostFolder ? history.directory.path : nil, worktree: history.hostWorktree)
+                    Button(history.hostBranch.map { "New Terminal on \(host.name) · \($0)" } ?? "New Terminal Here") {
+                        model.newHostTerminal(on: host, directory: history.hostBranch == nil ? history.directory.path : nil, branch: history.hostBranch)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
@@ -224,7 +223,7 @@ struct IPadTerminalHistoryPane: View {
                     .fixedSize()
                 } else if let host = model.runHost {
                     Button("New Terminal on \(model.runPlace?.title ?? host.name)") {
-                        model.newHostTerminal(on: host, worktree: model.runWorktree)
+                        model.newHostTerminal(on: host)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

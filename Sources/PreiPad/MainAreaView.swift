@@ -39,7 +39,7 @@ struct MainAreaView: View {
                         Menu("Tasks", systemImage: "play.circle") { TaskMenuItems() }
                         Button("New Chat", systemImage: "bubble.left") { model.newChat() }
                         Button("New Terminal…", systemImage: "terminal") { model.perform(.newTerminalWithOptions) }
-                        Menu("Run On", systemImage: "server.rack") { IPadRunLocationMenu(isHeaded: false) }
+                        Menu("Run On", systemImage: "server.rack") { IPadRunLocationMenu() }
                     }
                     Divider()
                     if model.workspace != nil {
@@ -58,7 +58,7 @@ struct MainAreaView: View {
                 }
             }
         }
-        .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshContents() })
+        .hostBranchSync(model.hostBranches)
         .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
         .sheet(item: $model.headerCustomization) {
             HeaderCustomizationSheet($0, settings: model.settings) { model.set($0, to: $1) }
@@ -935,7 +935,7 @@ private struct PaneHeader: View {
         if let entry, let session = model.chats.session(entry.id) {
             ForEach(model.settings.paneHeaderControls(for: .chat), id: \.self) { item in
                 switch item {
-                case .chatLocation: IPadChatLocationButton(session: session, showsName: showsPlace)
+                case .chatLocation: IPadChatHostBadge(session: session, showsName: showsPlace)
                 case .chatUsage: usage(session)
                 default: EmptyView()
                 }
@@ -993,41 +993,28 @@ private struct PaneHeader: View {
         }
     }
 
-    @ViewBuilder private var fileModePicker: some View { fileModes(.capsule).fixedSize() }
+    @ViewBuilder private var fileModePicker: some View { fileModes(asMenu: false).fixedSize() }
 
-    @ViewBuilder private var fileModeMenuItem: some View { fileModes(.menu) }
+    @ViewBuilder private var fileModeMenuItem: some View { fileModes(asMenu: true) }
 
-    /// The view modes for a file, with Local and Remote while a host's version differs, or for a remote diff.
-    @ViewBuilder private func fileModes(_ style: FileVersionPicker.Style) -> some View {
+    /// The view modes for a file, here or a host's version.
+    @ViewBuilder private func fileModes(asMenu: Bool) -> some View {
         if let entry, model.showsPaneHeaderItem(.fileModes) {
-            if let ref = SmartEntry.RemoteDiff(entry.id) {
-                let modes = FileViewMode.hostModes(canPreview: model.canPreviewText(URL(filePath: ref.path)), isOutside: ref.isOutside)
-                if modes.count > 1 {
-                    plainModes(modes, style, Binding(get: { model.hostModes[entry.id] ?? ref.defaultMode }, set: { model.hostModes[entry.id] = $0 }))
-                }
-            } else if entry.kind == .file, let url = entry.url {
-                let modes: [FileViewMode] = model.canPreview(url) ? [.file, .preview] : [.file]
-                let selection = Binding<FileViewMode>(
-                    get: { model.hostModes[entry.id] ?? (model.previews.contains(url) ? .preview : .file) },
-                    set: {
-                        model.hostModes[entry.id] = $0.isHostView ? $0 : nil
-                        if $0 == .preview { model.previews.insert(url) } else if $0 == .file { model.previews.remove(url) }
-                    }
-                )
-                if let path = model.syncedPath(of: entry), let root = model.git?.root, let sync = model.hostSync {
-                    FileVersionPicker(state: model.remoteChanges, sync: sync, path: path, root: root, chosenHost: model.runHost?.id,
-                                      modes: modes, canPreview: model.canPreviewText(url), change: nil, style: style, selection: selection)
-                } else if modes.count > 1 {
-                    plainModes(modes, style, selection)
-                }
+            if let file = SmartEntry.HostFile(entry.id) {
+                let modes = FileViewMode.hostModes(canPreview: model.canPreviewText(URL(filePath: file.path)), isOutside: file.isOutside)
+                modePicker(modes, asMenu, Binding(get: { model.hostModes[entry.id] ?? file.defaultMode }, set: { model.hostModes[entry.id] = $0 }))
+            } else if entry.kind == .file, let url = entry.url, model.canPreview(url) {
+                modePicker([.file, .preview], asMenu, Binding(
+                    get: { model.previews.contains(url) ? .preview : .file },
+                    set: { if $0 == .preview { model.previews.insert(url) } else { model.previews.remove(url) } }
+                ))
             }
         }
     }
 
-    @ViewBuilder private func plainModes(_ modes: [FileViewMode], _ style: FileVersionPicker.Style, _ selection: Binding<FileViewMode>) -> some View {
-        switch style {
-        case .capsule: FileModePicker(modes: modes, selection: selection)
-        case .menu: FileModeMenuItems(modes: modes, selection: selection)
+    @ViewBuilder private func modePicker(_ modes: [FileViewMode], _ asMenu: Bool, _ selection: Binding<FileViewMode>) -> some View {
+        if modes.count > 1 {
+            if asMenu { FileModeMenuItems(modes: modes, selection: selection) } else { FileModePicker(modes: modes, selection: selection) }
         }
     }
 
@@ -1438,8 +1425,8 @@ private struct EntryContent: View {
             case .mainFolder, .folder:
                 if let url = entry.url { ExplorerView(root: url, inPopup: inPopup).id(url) }
             case .file:
-                if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostSync {
-                    IPadHostFileView(entry: entry, ref: shown.ref, mode: shown.mode, repo: repo, sync: sync).id("host:\(entry.id)")
+                if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostBranches {
+                    IPadHostFileView(file: shown.file, mode: shown.mode, repo: repo, sync: sync).id("host:\(entry.id)")
                 } else if let url = entry.url {
                     FileContent(url: url, pane: pane).id(url)
                 }
@@ -1448,12 +1435,12 @@ private struct EntryContent: View {
             case .changes:
                 IPadChangesView()
             case .diff, .commit:
-                if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostSync {
-                    IPadHostFileView(entry: entry, ref: shown.ref, mode: shown.mode, repo: repo, sync: sync).id(entry.id)
+                if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostBranches {
+                    IPadHostFileView(file: shown.file, mode: shown.mode, repo: repo, sync: sync).id(entry.id)
                 } else if let ref = SmartEntry.parseRunDiff(entry.id) {
                     IPadRunDiff(ref: ref, entryID: entry.id).id(entry.id)
                 } else if entry.detail == SmartEntry.branchDiffDetail {
-                    IPadBranchDiffView(entry: entry, state: model.branchChanges.state(for: SmartEntry.branchDiffWorktree(entry.id))).id(entry.id)
+                    IPadBranchDiffView(entry: entry, state: model.branchChanges).id(entry.id)
                 } else {
                     IPadGitDiffView(entry: entry)
                 }

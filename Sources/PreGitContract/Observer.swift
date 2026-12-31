@@ -90,12 +90,6 @@ enum Observer {
         }.sorted(by: byteOrder)
     }
 
-    /// SHA-256 of the index file's bytes, to prove an operation never wrote it.
-    static func indexFileDigest(_ repo: URL) async -> String {
-        let data = (try? Data(contentsOf: await gitDirectory(repo).appending(path: "index"))) ?? Data()
-        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
-
     /// Every file outside `.git` (and outside submodules' own `.git`): kind and content digest.
     private static func worktree(_ repo: URL) -> [String] {
         let fm = FileManager.default

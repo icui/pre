@@ -44,12 +44,7 @@ struct ChatArchiveTests {
 
         let loaded = try #require(ChatArchive.decode(ChatArchive.encode(session)))
         #expect(loaded.hostRun?.planSession == session.hostRun?.planSession && loaded.hostRun?.cursor == 7)
-        // A sync earlier in the same second hasn't seen the edit.
-        var sync = HostSyncRecord()
-        sync.synced = edited.addingTimeInterval(-0.4)
-        #expect(sync.mayDiffer("notes.txt", editedAt: loaded.hostEdits["notes.txt"]))
-        sync.synced = edited.addingTimeInterval(0.4)
-        #expect(!sync.mayDiffer("notes.txt", editedAt: loaded.hostEdits["notes.txt"]))
+        #expect(loaded.hostEdits["notes.txt"].map { abs($0.timeIntervalSince(edited)) < 0.001 } == true)
     }
 
     @Test func savedChatsComeBackWithTranscriptsAndFinishedState() throws {

@@ -318,11 +318,7 @@ extension WorkspaceWindowModel {
         case let .commitMessage(message):
             guard let git else { NSSound.beep(); return }
             let changesEntry = git.changes
-            // The box ⌘Return uses: the synced copy's when there's nothing to commit here.
-            if git.offersCommit(commitOptions)
-                || !remoteChangesState.prepareMessage(message, sync: hostSync, root: git.root, chosenHost: runDestinationPreference.host.hostID) {
-                commitMessage = message
-            }
+            commitMessage = message
             open(changesEntry)
 
         case let .findInFiles(query):

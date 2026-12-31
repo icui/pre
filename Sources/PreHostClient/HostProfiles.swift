@@ -41,9 +41,6 @@ public struct ExecutionHostProfile: Codable, Equatable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var address: HostAddress
-    /// Where new synced folders go on this host (`~/…` or `/…`), one per project. Nil until the
-    /// person names it: Pre never picks a place itself.
-    public var syncedFolders: String?
 
     public init(id: UUID = UUID(), name: String, address: HostAddress) {
         self.id = id

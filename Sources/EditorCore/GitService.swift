@@ -367,11 +367,6 @@ extension GitService {
     public func createBranch(_ name: String) async throws { try await createBranch(name, at: nil) }
 }
 
-extension GitServiceError {
-    /// Switching, pulling or undoing now could put a remote commit on the wrong branch.
-    public static let committingRemoteChanges = refused("Remote changes are being committed. Try again when that finishes.")
-}
-
 /// Names and revisions Git would read as options are refused before any backend sees them.
 public enum GitName {
     public static func checked(_ value: String, _ what: String) throws -> String {

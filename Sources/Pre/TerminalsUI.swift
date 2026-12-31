@@ -20,7 +20,7 @@ extension WorkspaceWindowModel {
 
     func newTerminal(in directory: URL? = nil, splitting edge: MainAreaLayout.Edge? = nil, asPopup: Bool? = nil) {
         if directory == nil, case .remote(let hostID, let hostName) = runDestinationPreference.host {
-            newRemoteTerminal(on: hostID, hostName: hostName, worktree: runDestinationPreference.worktree, splitting: edge, asPopup: asPopup)
+            newRemoteTerminal(on: hostID, hostName: hostName, splitting: edge, asPopup: asPopup)
             return
         }
         newLocalTerminal(in: directory, splitting: edge, asPopup: asPopup)

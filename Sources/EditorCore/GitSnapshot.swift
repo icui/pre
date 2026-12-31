@@ -4,7 +4,7 @@ import Foundation
 /// The Mac's side of capturing a working version of a repository without touching the live
 /// index, HEAD, branches or the person's unsaved buffers. The capture, rebuild and verification
 /// themselves are `GitBaselines`, shared with Pre Server; this runs them with the Mac's Git.
-/// Used by host transfers (`GitTransfer`, step 31).
+/// Used by host transfers (`GitTransfer`).
 public enum GitSnapshot {
     public enum Failure: Error, LocalizedError, Equatable {
         case git(String)
@@ -43,23 +43,6 @@ public enum GitSnapshot {
         guard let ref = try? await git(["symbolic-ref", "--quiet", "HEAD"], in: root).trimmingCharacters(in: .newlines),
               ref.hasPrefix("refs/heads/") else { return nil }
         return String(ref.dropFirst("refs/heads/".count))
-    }
-
-    /// HEAD's commit, or the empty tree before the first commit, for diffs against it.
-    static func headOrEmptyTree(_ head: CommitID?, root: URL) async throws -> String {
-        if let head { return head.value }
-        return try await git(["hash-object", "-t", "tree", "--stdin"], in: root, stdin: Data()).trimmingCharacters(in: .newlines)
-    }
-
-    /// The drafts a snapshot can hold: unsaved edits to tracked files or to untracked files Git
-    /// doesn't ignore. Ignored files are never sent, unsaved or not.
-    public static func sendableDrafts(_ paths: [String], root: URL) async -> [String] {
-        let candidates = paths.filter { !isPrivate($0) }
-        guard !candidates.isEmpty else { return [] }
-        // Untracked files Git ignores, among these. (`check-ignore` refuses `--literal-pathspecs`.)
-        let ignored = (try? await git(["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--"] + candidates, in: root))
-            .map { Set($0.split(separator: "\0").map(String.init)) } ?? []
-        return candidates.filter { !ignored.contains($0) }
     }
 
     /// `.pre/` and anything in it, which no snapshot includes.

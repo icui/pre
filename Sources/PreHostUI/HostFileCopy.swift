@@ -25,8 +25,3 @@ final class HostFileCopy: Equatable, Sendable {
 
     static func == (a: HostFileCopy, b: HostFileCopy) -> Bool { a === b }
 }
-
-extension SmartEntry.RemoteDiff {
-    /// Opens as a preview of the whole file rather than as text.
-    var isBinaryPreview: Bool { FilePreviewCatalog.builtIn.isBinaryPreviewFile(URL(filePath: path)) }
-}

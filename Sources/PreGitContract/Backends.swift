@@ -6,13 +6,10 @@ import PreGit
 #endif
 
 /// Runs the contract through a `GitService`, the same adapter Pre uses: host Git as the Mac
-/// app drives it, or embedded Git as the iPad does. Only snapshots (steps 31 and 37) go
-/// around the service for now.
+/// app drives it, or embedded Git as the iPad does.
 struct ServiceBackend: GitContractBackend {
     let name: String
     let service: @Sendable (URL) -> any GitService
-    let snapshot: @Sendable (URL) async throws -> [String]
-    let branches: WorktreeBranchGit
     let transfers: BranchTransferGit
 
     func limitations(_ repo: URL) async -> [String] {
@@ -141,9 +138,6 @@ struct ServiceBackend: GitContractBackend {
                 try await git.switchBranch(name)
             case .discard(let paths):
                 try await git.discard(try await changes(paths, git))
-            case .snapshot:
-                if let limitation = await git.limitations().first { throw GitServiceError.refused(limitation) }
-                return try await snapshot(repo)
             case .abort:
                 try await git.abortOperation()
             case .continueOperation:
@@ -184,7 +178,7 @@ struct ServiceBackend: GitContractBackend {
             case .mustFail(let op):
                 do { _ = try await perform(op, repo) } catch { return ["refused"] }
                 throw ContractError.failed("\(op) succeeded but must be refused")
-            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .returnCommits, .takeCommits, .sequence:
+            case .writeFile, .removeFile, .repoGit, .originGit, .originCommit, .originRefs, .takeCommits, .sequence:
                 preconditionFailure("The runner performs \(op) itself")
             }
             return []
@@ -233,23 +227,7 @@ extension ServiceBackend {
                                          environmentAdditions: environment, stdin: stdin)
             return await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
         }
-    }, snapshot: { repo in
-        let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo))
-        return ["snapshot \(baseline.snapshot.value)", "index \(baseline.index.value)", "staged-tree \(try await stagedTree(repo))"]
-    }, branches: .system, transfers: .system)
-
-    /// The live index's tree, written from a copy of the index so the live file isn't touched.
-    private static func stagedTree(_ repo: URL) async throws -> String {
-        let live = await Observer.gitDirectory(repo).appending(path: "index")
-        let copy = FileManager.default.temporaryDirectory.appending(path: "pre-contract-index-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: copy) }
-        try FileManager.default.copyItem(at: live, to: copy)
-        let request = ProcessRequest(executable: HostGit.executable, arguments: ["write-tree"], workingDirectory: repo,
-                                     environmentAdditions: GitRead.environment.merging(["GIT_INDEX_FILE": copy.path]) { $1 })
-        let output = await ProcessRunner.shared.startBuffered(request).wait(timeout: 120)
-        guard output.outcome.isSuccess else { throw ContractError.failed(HostGit.message(output)) }
-        return output.stdoutText.trimmingCharacters(in: .newlines)
-    }
+    }, transfers: .system)
 
 #if PRE_EMBEDDED_GIT
     static func embedded(emptyConfigDirectory: URL) -> ServiceBackend {
@@ -257,14 +235,7 @@ extension ServiceBackend {
         let signature = GitSignature(name: Fixed.name, email: Fixed.email, date: Fixed.date, timeZone: TimeZone(secondsFromGMT: 0))
         return ServiceBackend(name: "embedded", service: { repo in
             EmbeddedGitService(root: repo) { _ in signature }
-        }, snapshot: { repo in
-            do {
-                let result = try GitRepository.open(at: repo).baseline()
-                return ["snapshot \(result.snapshot)", "index \(result.index)", "staged-tree \(result.stagedTree)"]
-            } catch let error as GitError {
-                throw ContractError.failed(error.description)
-            }
-        }, branches: .embedded, transfers: .embedded)
+        }, transfers: .embedded)
     }
 #endif
 }

@@ -147,7 +147,7 @@ public struct ProblemsSnapshot: Equatable, Codable, Sendable {
     }
 }
 
-/// Maps paths rooted in a host's synced folder back to the local source workspace.
+/// Maps paths rooted in a host's worktree back to the local source workspace.
 public struct OutputPathMapping: Equatable, Hashable, Sendable {
     public let remoteRoot: String
     public let localRoot: URL
@@ -244,7 +244,7 @@ public enum OutputLinkDetector {
 
     /// Detects every `path:line` or `path:line:column` reference in `line` whose resolved path
     /// satisfies `fileExists`. Relative paths resolve against `workingDirectory`, and when
-    /// `pathMapping` is set, absolute paths inside the host's synced folder map back to the
+    /// `pathMapping` is set, absolute paths inside the host's worktree map back to the
     /// local source workspace.
     public static func detect(
         in line: String,
@@ -736,8 +736,8 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
     public let id: SmartEntry.ID
     public var runID: ProcessRunID
     public var host: TaskHost
-    /// The worktree on `host` it runs in, or nil for the synced copy.
-    public var worktree: ChosenWorktree?
+    /// The branch whose worktree on `host` it runs in. Nil on this Mac.
+    public var branch: String?
     public var task: TaskDefinition
     public var title: String
     public var resolvedCommand: String
@@ -751,8 +751,10 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
 
     public var isRunning: Bool { state == .running }
 
-    /// Where it runs. A rerun goes there too.
-    public var place: RunDestinationPreference { RunDestinationPreference(host: host, worktree: worktree) }
+    /// Where a rerun goes, in the worktree of the branch checked out then.
+    public var place: RunDestinationPreference { RunDestinationPreference(host: host) }
+    /// "nuc · quiet-harbor", or "This Mac".
+    public var placeTitle: String { ChatPlace(host: host, branch: branch).title }
 
     public var entry: SmartEntry {
         let badge: SmartEntry.Badge = switch state {
@@ -767,7 +769,7 @@ public struct TaskRun: Identifiable, Equatable, Sendable {
         case .stopped: "Stopped"
         }
         var detail = statusText
-        if host != .thisMac { detail += " · \(place.title)" }
+        if host != .thisMac { detail += " · \(placeTitle)" }
         if problemCount > 0 {
             let noun = problemCount == 1 ? "problem" : "problems"
             detail += " · \(problemCount) \(noun)"
@@ -816,7 +818,7 @@ public struct TaskRuns: Equatable, Sendable {
         id explicitID: SmartEntry.ID? = nil,
         runID: ProcessRunID,
         host: TaskHost,
-        worktree: ChosenWorktree? = nil,
+        branch: String? = nil,
         task: TaskDefinition,
         resolvedCommand: String,
         workingDirectory: URL,
@@ -843,7 +845,7 @@ public struct TaskRuns: Equatable, Sendable {
             id: entryID,
             runID: runID,
             host: host,
-            worktree: worktree,
+            branch: branch,
             task: task,
             title: title,
             resolvedCommand: resolvedCommand,
@@ -863,7 +865,7 @@ public struct TaskRuns: Equatable, Sendable {
         _ id: SmartEntry.ID,
         runID: ProcessRunID,
         host: TaskHost,
-        worktree: ChosenWorktree? = nil,
+        branch: String? = nil,
         task: TaskDefinition? = nil,
         resolvedCommand: String,
         workingDirectory: URL,
@@ -874,7 +876,7 @@ public struct TaskRuns: Equatable, Sendable {
         if let task { runs[index].task = task }
         runs[index].runID = runID
         runs[index].host = host
-        runs[index].worktree = worktree
+        runs[index].branch = branch
         runs[index].resolvedCommand = resolvedCommand
         runs[index].workingDirectory = FileNode.canonical(workingDirectory)
         runs[index].baselineSnapshot = baselineSnapshot

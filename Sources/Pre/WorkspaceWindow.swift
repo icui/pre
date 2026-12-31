@@ -189,10 +189,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Add Host in the run location menu: the new host then runs this workspace's tasks, terminals and new chats.
     @Published var isAddingRunHost = false
     @Published private(set) var remoteChangeCount = 0
-    /// While remote changes are retrieved and committed, whatever moves the branch is disabled and refused.
-    @Published private(set) var isCommittingRemoteChanges = false
-    /// Keeps this workspace's synced folders on hosts up to date.
-    let hostSync = HostSync(hosts: ExecutionHostsModel.shared, git: .system { await AppEnvironmentStore.shared.environment() }, folder: AppSupport.folder())
+    /// The branches of this project on hosts, and the one transfer going on.
+    let hostBranches = HostBranchSync(hosts: ExecutionHostsModel.shared, git: .system { await AppEnvironmentStore.shared.environment() }, folder: AppSupport.folder())
     @Published var terminalOptions: TerminalOptionsModel?
     /// The open Customize sheet.
     @Published var headerCustomization: HeaderCustomization?
@@ -299,7 +297,7 @@ final class WorkspaceWindowModel: ObservableObject {
     let commitHistoryState = CommitHistoryState()
     /// Branch Changes in the Changes pane: chosen bases and the branch's committed files.
     let branchChangesState = BranchChangesState()
-    let remoteChangesState = RemoteChangesState()
+    let hostChanges = HostBranchChanges()
     /// Per-window UI state for the GUI `tasks.json` editor (`Configure Build`).
     let tasksEditorState = TasksEditorState()
     /// Per-window sidebar ranking signals and reasons.
@@ -316,17 +314,13 @@ final class WorkspaceWindowModel: ObservableObject {
         plan.host = self
         plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
-        hostSync.worktreesGone = { [weak self] in self?.leaveWorktrees($1, on: $0) }
-        hostSync.commitsReturned = { [weak self] in if $0 == self?.git?.root { self?.refreshGit() } }
-        hostSync.checkoutMoved = { [weak self] in if $0 == self?.git?.root { self?.refreshGit(immediate: true) } }
-        hostSync.hostCommitTaken = { [weak self] in if $0 == self?.git?.root { self?.noteHostCommit($2, on: $1) } }
-        hostSync.openChat = { [weak self] in self?.newChat(prompt: $1, attachments: [], place: $0) }
-        hostSync.followWorktrees(for: $git).store(in: &subscriptions)
-        hostSync.remoteChangeCount(for: $git).assign(to: &$remoteChangeCount)
-        remoteChangesState.$isCommitting.removeDuplicates().assign(to: &$isCommittingRemoteChanges)
-        hostSync.remoteActivity(for: $git).sink { [weak self] _ in
-            self?.scheduleRemotePrefetch()
-        }.store(in: &subscriptions)
+        connectHostBranches()
+        hostBranches.changeCount(for: $git).assign(to: &$remoteChangeCount)
+        $git.map { [$0?.root.path, $0?.checkedOutBranch, $0?.status.oid] }
+            .combineLatest(RunDestinations.shared.$store, ExecutionHostsModel.shared.$list)
+            .removeDuplicates { $0 == $1 }
+            .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshChosenHost() }.store(in: &subscriptions)
         let preferences = SyntaxPreferences.shared
         preferences.languagesChanged.sink { [weak self] in self?.reloadLanguages() }.store(in: &subscriptions)
         preferences.themeChanged.sink { [weak self] in
@@ -427,7 +421,6 @@ final class WorkspaceWindowModel: ObservableObject {
             findViewState.clearModelState()
             clearAutoCommitMessage()
         }
-        scheduleRemotePrefetch()
 
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
         let nextPlanFolder = resolved.string(for: .planFolder)
@@ -1012,8 +1005,8 @@ final class WorkspaceWindowModel: ObservableObject {
     /// The file and default zoom when the active pane or popup shows a preview that can zoom.
     var activePreviewZoomTarget: (url: URL, initial: PreviewZoom)? {
         guard let entry = area.activeEntry.flatMap(entry(id:)) else { return nil }
-        if let root = git?.root, let shown = hostFile(shownBy: entry), shown.mode != .hostChanges,
-           let copy = remoteChangesState.readCopy(of: shown.ref, root: root) {
+        if let shown = hostFile(shownBy: entry), shown.mode != .hostChanges,
+           let copy = hostChanges.readCopy(of: shown.file) {
             return FilePreviewRegistry.shared.renderer(for: copy, presentation: .pane).defaultZoom.map { (copy, $0) }
         }
         guard entry.kind == .file, let url = entry.url else { return nil }
@@ -1330,7 +1323,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let found = fixture?.entries.first(where: { $0.id == id }) { return found }
         if let found = (folders.entries + recentFiles.entries).first(where: { $0.id == id }) { return found }
         if let entry = gitEntry(id) { return entry }
-        if let ref = SmartEntry.RemoteDiff(id) { return ref.entry }
+        if let file = SmartEntry.HostFile(id) { return file.entry }
         if let entry = runDiffEntry(id) { return entry }
         if let history = terminalHistory.first(where: { $0.id == id }) { return history.entry }
         if let session = terminals.session(id) { return session.entry }
@@ -2291,7 +2284,7 @@ final class WorkspaceWindowModel: ObservableObject {
 
     static func isGitEntryID(_ id: String) -> Bool {
         id == "persistent.changes" || id == SmartEntry.worktreesID || id == SmartEntry.githubID || id.hasPrefix("git-commit/") || id.hasPrefix("git-diff/")
-            || id.hasPrefix(SmartEntry.branchDiffPrefix) || id.hasPrefix(SmartEntry.worktreeBranchDiffPrefix)
+            || id.hasPrefix(SmartEntry.branchDiffPrefix)
     }
 
     func pruneUnavailableGitEntries() {
@@ -2951,7 +2944,7 @@ struct WorkspaceWindow: View {
                 model.chooseRunHost($0)
             }
         }
-        .hostSyncReview(model.hostSync, drafts: { model.unsavedDrafts(in: $0) }, onApply: { model.refreshGit(immediate: true) })
+        .hostBranchSync(model.hostBranches)
         .background { PlanDialogs(plan: model.plan) }
         .sheet(item: $model.terminalOptions) { TerminalOptionsSheet(options: $0) }
         .sheet(item: $model.headerCustomization) {

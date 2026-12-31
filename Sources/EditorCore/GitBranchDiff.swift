@@ -30,8 +30,6 @@ public enum GitBranchDiff {
     public enum Source: Equatable, Sendable {
         case pullRequest
         case defaultBranch
-        /// The branch a host's worktree started from.
-        case startingBranch
     }
 
     /// Normalizes a configured default branch (`develop`, `origin/develop`, `refs/heads/develop`,
@@ -147,27 +145,15 @@ public enum GitBranchDiff {
 
 extension SmartEntry {
     public static let branchDiffPrefix = "git-branch-diff/"
-    public static let worktreeBranchDiffPrefix = "git-worktree-diff/"
     public static let branchDiffDetail = "Branch Changes"
 
     /// One file's committed changes on the current branch against the Branch Changes base.
-    /// With `worktree`, on the branch that host worktree returned instead.
-    public static func branchDiff(path: String, worktree: String? = nil) -> SmartEntry {
-        SmartEntry(id: worktree.map { worktreeBranchDiffPrefix + $0 + "/" + path } ?? branchDiffPrefix + path, kind: .diff, title: path, detail: branchDiffDetail)
-    }
-
-    /// The host worktree whose branch a `branchDiff` entry is about, or nil for the current branch.
-    public static func branchDiffWorktree(_ id: SmartEntry.ID) -> String? {
-        guard id.hasPrefix(worktreeBranchDiffPrefix) else { return nil }
-        return id.dropFirst(worktreeBranchDiffPrefix.count).split(separator: "/", maxSplits: 1).first.map(String.init)
+    public static func branchDiff(path: String) -> SmartEntry {
+        SmartEntry(id: branchDiffPrefix + path, kind: .diff, title: path, detail: branchDiffDetail)
     }
 
     /// The entry a `branchDiff` ID names, or nil for any other ID.
     public static func branchDiff(id: SmartEntry.ID) -> SmartEntry? {
-        if let worktree = branchDiffWorktree(id) {
-            let path = id.dropFirst(worktreeBranchDiffPrefix.count + worktree.count + 1)
-            return path.isEmpty ? nil : branchDiff(path: String(path), worktree: worktree)
-        }
         guard id.hasPrefix(branchDiffPrefix), id.count > branchDiffPrefix.count else { return nil }
         return branchDiff(path: String(id.dropFirst(branchDiffPrefix.count)))
     }

@@ -1,192 +1,69 @@
 #!/usr/bin/env bash
-# Step 32 end-to-end iPad simulator remote build check (-PreiPadBuildProbe) on an SSH alias
-# (PRE_LIVE_ALIAS, default nuc): starts a build, disconnects (terminates app) while running, edits
-# locally while offline, relaunches and retrieves the same run, verifies stale diagnostic warning
-# (never silently jumps), verifies unchanged local Git HEAD, reruns in the same synced folder, checks
-# host edits, conflicts, retrieval, held files and automatic transfer of committed history (step 50), verifies Stop on a slow task, and verifies hostless local editing/Git.
-set -euo pipefail
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export DEVELOPER_DIR="${PRE_XCODE_DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-APP_DIR="$ROOT_DIR/build/PreiPad.app"
-ALIAS="${PRE_LIVE_ALIAS:-nuc}"
+# Tasks on a host from the iPad simulator (-PreiPadBuildProbe): starts a build, quits the app while it runs, edits
+# offline, relaunches into the same run with a stale diagnostic, commits and runs again, chooses what to do about edits
+# on the host, stops a task, and checks that a project without a host still works. See ipad-build-probe.sh.
 MARK="pre-ipad-simulator-build"
-ID="$(plutil -extract CFBundleIdentifier raw "$APP_DIR/Info.plist")"
-on() { ssh -o BatchMode=yes -- "$ALIAS" "$@"; }
-PROJECT_ID=""
-APPSUP=""
-BACKUP_DIR=""
-STATE_FILES=(execution-hosts.json known_hosts trusted-tasks.json HostTasks.json HostProjects.json HostSync.json)
+. "$(dirname "${BASH_SOURCE[0]}")/ipad-build-probe.sh"
+HEAD_BEFORE="$(value 's["gitHead"]')"
 
-cleanup() {
-    xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
-    if [ -n "$BACKUP_DIR" ] && [ -n "$APPSUP" ]; then
-        for f in "${STATE_FILES[@]}"; do
-            if [ -f "$BACKUP_DIR/$f" ]; then
-                cp -p "$BACKUP_DIR/$f" "$APPSUP/$f"
-            else
-                rm -f "$APPSUP/$f"
-            fi
-        done
-        rm -rf "$BACKUP_DIR"
-    fi
-    on "sed -i.pre-bak '/ $MARK\$/d' ~/.ssh/authorized_keys && rm -f ~/.ssh/authorized_keys.pre-bak" || true
-    # ~/pre-ipad-probe is this check's own folder, named by the probe's `accept`.
-    if [ -n "$PROJECT_ID" ]; then
-        on "rm -rf ~/pre-ipad-probe ~/pre-ipad-probe-worktrees ~/.pre/projects/$(tr A-Z a-z <<<"$PROJECT_ID")" || true
-    fi
-}
-trap cleanup EXIT
-
-"$ROOT_DIR/scripts/launch-ipad-sim.sh" "$APP_DIR" -PreiPadHostProbe key >/dev/null
-DATA="$(xcrun simctl get_app_container booted "$ID" data)"
-APPSUP="$DATA/Library/Application Support"
-PROBE="$APPSUP/HostProbe"
-SAMPLE="$DATA/Documents/Sample"
-for _ in $(seq 40); do [ -s "$PROBE/device_key.pub" ] && break; sleep 0.5; done
-xcrun simctl terminate booted "$ID" >/dev/null 2>&1 || true
-
-# Preserve existing simulator hosts, approvals and run records so verification never clobbers them.
-BACKUP_DIR="$(mktemp -d)"
-for f in "${STATE_FILES[@]}"; do
-    [ -f "$APPSUP/$f" ] && cp -p "$APPSUP/$f" "$BACKUP_DIR/$f"
-done
-
-IP="$(on 'echo ${SSH_CLIENT%% *}')"
-printf 'restrict,from="%s" %s %s\n' "$IP" "$(cat "$PROBE/device_key.pub")" "$MARK" | on 'cat >> ~/.ssh/authorized_keys'
-eval "$(ssh -G -- "$ALIAS" | awk '$1=="user"{print "U="$2} $1=="hostname"{print "H="$2} $1=="port"{print "P="$2}')"
-
-# Start clean in Sample so git state is deterministic.
-rm -rf "$SAMPLE" "$APPSUP/HostTasks.json" "$PROBE/build-command.txt" "$PROBE/build.json"
-launch() { rm -f "$PROBE/build.json"; xcrun simctl launch booted "$ID" -PreiPadFixture sample -PreiPadBuildProbe YES >/dev/null; }
-tell() { printf '%s' "$1" > "$PROBE/build-command.txt"; }
-until_() {
-    for _ in $(seq 80); do
-        if python3 -I - "$PROBE/build.json" "$2" 2>/dev/null <<'PY'
-import json, sys
-s = json.load(open(sys.argv[1]))
-r = {x['entry']: x for x in s.get('runs', [])}
-sys.exit(0 if eval(sys.argv[2]) else 1)
-PY
-        then echo "PASS $1"; return; fi
-        sleep 0.5
-    done
-    echo "FAIL $1"; cat "$PROBE/build.json" 2>/dev/null || true; exit 1
-}
-
-launch; sleep 2
-tell "setup $H $U $P"
-until_ "setup initialized Git and tasks" "s.get('gitHead') is not None and s.get('hostProjectID') is not None"
-HEAD_BEFORE="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["gitHead"])' "$PROBE/build.json")"
-PROJECT_ID="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["hostProjectID"])' "$PROBE/build.json")"
-
-# 1. Start Check task -> trust prompt -> approve -> running on host.
+# 1. The first run asks about the task, then about the host.
 tell "run Check"
-until_ "first run asks for trust approval" "s.get('prompt') == 'approve:Check'"
+until_ "the task asks for trust" "s.get('prompt') == 'approve:Check'"
 tell "approve"
-until_ "first sync to the host asks" "(s.get('review') or '').startswith('approve:')"
+until_ "the first use of the host asks" "s.get('review') == 'approve:main'"
 tell "accept"
-until_ "Check build started on host" "'task:Check' in r and 'BUILD_START' in r['task:Check']['output']"
-RUN1_ID="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["runID"])' "$PROBE/build.json")"
+until_ "it started in main's worktree" "r['task:Check']['folder'] == '$TREES/main' and r['task:Check'].get('branch') == 'main' and 'BUILD_START' in r['task:Check']['output']"
+RUN1_ID="$(value 'r["task:Check"]["runID"]')"
 
-# 2. Disconnect while build is running (terminate app), edit locally while offline!
+# 2. Quit while it runs, and edit offline.
 xcrun simctl terminate booted "$ID"
 printf '// offline local edit\nimport SwiftUI\n\n@main\nstruct App { let edited = true }\n' > "$SAMPLE/Sources/App.swift"
 sleep 5
-
-# 3. Relaunch -> reattaches to the SAME run, retrieves diagnostic, flags it stale, warns on open.
 launch
-until_ "relaunch recovered same run and marked diagnostic stale" \
-    "'task:Check' in r and r['task:Check']['runID'] == '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and any(p['isStale'] and p['line'] == 2 for p in r['task:Check']['problems'])"
+until_ "the same run came back, its diagnostic stale" \
+    "r['task:Check']['runID'] == '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and any(p['isStale'] and p['line'] == 2 for p in r['task:Check']['problems'])"
 tell "open_problem"
-until_ "opening stale diagnostic shows warning instead of jumping silently" \
-    "s.get('stalePrompt') == 'Sources/App.swift:2'"
+until_ "a stale diagnostic asks before it opens" "s.get('stalePrompt') == 'Sources/App.swift:2'"
 tell "confirm_stale"
-until_ "confirming stale prompt opens local file" \
-    "s.get('stalePrompt') is None and (s.get('activeEntry') or '').endswith('Sources/App.swift')"
+until_ "then it opens the local file" "s.get('stalePrompt') is None and (s.get('activeEntry') or '').endswith('Sources/App.swift')"
+until_ "nothing was committed here" "s.get('gitHead') == '$HEAD_BEFORE' and s.get('gitModified') == ['Sources/App.swift']"
 
-# 4. Verify local Git HEAD unchanged and only Sources/App.swift is modified.
-until_ "local Git HEAD unchanged and only App.swift modified" \
-    "s.get('gitHead') == '$HEAD_BEFORE' and s.get('gitModified') == ['Sources/App.swift']"
-
-# 5. Rerun -> the same synced folder, brought up to date with our local edit.
+# 3. Uncommitted edits here: run without them, or commit them.
 tell "rerun Check"
-until_ "rerun built the local edit in the same folder" \
-    "'task:Check' in r and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and r['task:Check']['place'] == 'syncedFolder' and 'let edited = true' in r['task:Check']['output']"
-FOLDER="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["folder"])' "$PROBE/build.json")"
-check() { if on "$2"; then echo "PASS $1"; else echo "FAIL $1"; exit 1; fi; }
-SGIT() { git -C "$SAMPLE" -c user.name=Probe -c user.email=probe@pre.local "$@"; }
-
-# 5a. A file changed only on the host stays there while the others sync.
-on "echo host-edit >> '$FOLDER/README.md'"
-echo '// second edit' >> "$SAMPLE/Sources/App.swift"
-tell "sync"
-until_ "a host edit is listed without a question" "s.get('review') is None and 'changed=1 ' in s.get('syncState')"
-check "it stayed and the other file went" "grep -q host-edit '$FOLDER/README.md' && grep -q 'second edit' '$FOLDER/Sources/App.swift'"
-
-# Changed on both sides: a task asks first, neither side is lost, others still sync.
-echo local-edit >> "$SAMPLE/README.md"; echo '// third edit' >> "$SAMPLE/Sources/App.swift"
-RUN2_ID="$(python3 -I -c 'import json,sys; print([x for x in json.load(open(sys.argv[1]))["runs"] if x["entry"]=="task:Check"][0]["runID"])' "$PROBE/build.json")"
+until_ "uncommitted edits ask" "s.get('review') == 'localEdits:Sources/App.swift'"
+tell "choose runCommitted"
+until_ "it ran without them" "s.get('review') is None and r['task:Check']['runID'] != '$RUN1_ID' and r['task:Check']['state'] == 'exited(0)' and 'edited = true' not in r['task:Check']['output']"
 tell "rerun Check"
-until_ "a task asks about a conflict" "s.get('review') == 'hostChanges:README.md!'"
+until_ "they ask again" "s.get('review') == 'localEdits:Sources/App.swift'"
+tell "choose commitAndRun Edit the app"
+until_ "it committed them and ran them" "s.get('review') is None and s.get('gitModified') == [] and s['gitHead'] != '$HEAD_BEFORE' and r['task:Check']['state'] == 'exited(0)' and 'edited = true' in r['task:Check']['output']"
+check "the worktree is at the commit" "test \$(git -C '$TREES/main' rev-parse HEAD) = $(SGIT rev-parse HEAD) && test -z \"\$(git -C '$TREES/main' status --porcelain)\""
+
+# 4. Edits on the host hold a new commit from here.
+on "echo host-edit >> '$TREES/main/README.md'"
+echo '// second' >> "$SAMPLE/Sources/App.swift"; SGIT commit -qam second
+tell "refresh_files"; sleep 1; tell "rerun Check"
+until_ "the host's edits ask" "s.get('review') == 'localCommits:second changes=README.md'"
+RUN2_ID="$(value 'r["task:Check"]["runID"]')"
 tell "decline"
-until_ "the task didn't run" "s.get('review') is None and 'changed=1 ' in s.get('syncState') and r['task:Check']['runID'] == '$RUN2_ID'"
-check "the host kept its version and got the rest" "grep -q host-edit '$FOLDER/README.md' && ! grep -q local-edit '$FOLDER/README.md' && grep -q 'third edit' '$FOLDER/Sources/App.swift'"
-grep -q local-edit "$SAMPLE/README.md" && ! grep -q host-edit "$SAMPLE/README.md" && echo "PASS the local version stayed"
-tell "sync"
-until_ "sync asks about it" "s.get('review') == 'hostChanges:README.md!'"
-tell "accept README.md"
-until_ "replaced" "s.get('review') is None and 'updated' in s.get('syncState') and 'changed=0 ' in s.get('syncState')"
-check "the host has the local version" "! grep -q host-edit '$FOLDER/README.md' && grep -q local-edit '$FOLDER/README.md'"
-
-# Retrieve Changes brings a host edit here, and then it counts as synced.
-on "echo from-host >> '$FOLDER/Notes/todo.txt'"
-tell "retrieve Notes/todo.txt"
-for _ in $(seq 40); do grep -q from-host "$SAMPLE/Notes/todo.txt" && break; sleep 0.5; done
-grep -q from-host "$SAMPLE/Notes/todo.txt" && echo "PASS the host edit was retrieved" || { echo "FAIL the host edit was retrieved"; exit 1; }
-until_ "it counts as synced" "s.get('review') is None and 'changed=0 ' in s.get('syncState')"
-
-# A commit there pauses everything until the copy is replaced.
-on "git -C '$FOLDER' -c user.name=h -c user.email=h@h commit -qam on-host"
-echo '// fourth edit' >> "$SAMPLE/Sources/App.swift"
-tell "sync"
-until_ "a host commit pauses sync" "(s.get('review') or '').startswith('hostChanges:') and s['review'].endswith(' paused')"
-tell "decline"
-until_ "pause shows in the menu" "s.get('review') is None and 'Sync is paused' in s.get('syncState')"
-check "nothing was written while paused" "! grep -q 'fourth edit' '$FOLDER/Sources/App.swift'"
-tell "sync"
-until_ "sync asks again" "(s.get('review') or '').endswith(' paused')"
-tell "accept"
-until_ "sync resumed" "s.get('review') is None and 'updated' in s.get('syncState')"
-check "the host copy matches again" "grep -q 'fourth edit' '$FOLDER/Sources/App.swift' && test \$(git -C '$FOLDER' rev-parse HEAD) = $HEAD_BEFORE"
-
-# 5b. New files wait for a choice before a task runs. Skipped ones aren't asked about again.
-echo 'let new = 1' > "$SAMPLE/New.swift"; echo KEY=1 > "$SAMPLE/.env"
+until_ "declining runs nothing" "s.get('review') is None and r['task:Check']['runID'] == '$RUN2_ID'"
 tell "rerun Check"
-until_ "a task asks about new files" "s.get('review') == 'files:.env,New.swift'"
-tell "accept New.swift"
-until_ "skipped file stays listed" "s.get('review') is None and s.get('syncState').endswith('held=.env') and r['task:Check']['state'] == 'exited(0)'"
-check "only the allowed file arrived" "test -f '$FOLDER/New.swift' && ! test -e '$FOLDER/.env'"
+until_ "it asks again" "(s.get('review') or '').startswith('localCommits:')"
+tell "choose runAsItIs"
+until_ "it ran as the host has it" "s.get('review') is None and r['task:Check']['runID'] != '$RUN2_ID' and r['task:Check']['state'] == 'exited(0)'"
+check "both sides stayed" "grep -q host-edit '$TREES/main/README.md' && ! grep -q second '$TREES/main/Sources/App.swift'"
 
-# 5c. Sync approval covers committed history, including a previously skipped file.
-BLOB="$(SGIT hash-object .env)"
-SGIT add -f .env New.swift; SGIT commit -qm oops; SGIT rm -q .env; SGIT commit -qm removed
-tell "sync"
-until_ "history synced without another prompt" "s.get('review') is None and 'updated' in s.get('syncState') and 'held=.env' not in s.get('syncState')"
-check "deleted file reached the host in history" "git -C '$FOLDER' cat-file -e $BLOB"
-check "one synced folder on the host" "test '$FOLDER' = ~/pre-ipad-probe && ! test -e ~/pre-ipad-probe-worktrees"
-HEAD_BEFORE="$(SGIT rev-parse HEAD)"
-
-# 6. Verify Stop cancels a running build on the host.
+# 5. Stop.
 tell "run Slow"
-until_ "Slow asks for approval" "s.get('prompt') == 'approve:Slow'"
+until_ "Slow asks for trust" "s.get('prompt') == 'approve:Slow'"
 tell "approve"
-until_ "Slow started on host" "'task:Slow' in r and 'SLOW_START' in r['task:Slow']['output']"
+until_ "the commit is asked about" "(s.get('review') or '').startswith('localCommits:')"
+tell "choose runAsItIs"
+until_ "Slow started" "'SLOW_START' in r['task:Slow']['output']"
 tell "stop Slow"
-until_ "Stop cancelled Slow on host" "'task:Slow' in r and r['task:Slow']['state'] == 'stopped'"
+until_ "Stop ended it" "r['task:Slow']['state'] == 'stopped'"
 
-# 7. Verify without a host: local Git still works, running a task prompts needsHost.
-tell "remove_hosts"
-sleep 1
-tell "run Check"
-until_ "without a host, local Git stays available and Run asks for a host" \
-    "s.get('gitHead') == '$HEAD_BEFORE' and s.get('prompt') == 'needsHost:Check'"
+# 6. Without a host.
+HEAD_NOW="$(SGIT rev-parse HEAD)"
+tell "remove_hosts"; sleep 1; tell "run Check"
+until_ "local Git still works, and Run asks for a host" "s.get('gitHead') == '$HEAD_NOW' and s.get('prompt') == 'needsHost:Check'"

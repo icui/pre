@@ -66,7 +66,7 @@ public final class RemoteChat {
 
     // MARK: Starting
 
-    /// Start `turn` in the synced folder. A lost reply is looked up, never sent again.
+    /// Start `turn` in a branch's worktree. A lost reply is looked up, never sent again.
     public static func start(_ turn: HostChatTurn, in worktree: Worktree, path: String, account: AgentAccountBinding,
                              host: ExecutionHostProfile, over connection: HostConnection) async throws -> HostTaskRecord {
         guard case .run(let info) = try await connection.performOnce(.startChat(worktree: worktree, account: account,

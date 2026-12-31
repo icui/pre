@@ -28,7 +28,7 @@ import Testing
             let runtime = try RuntimeDirectory.prepare(home: home), line = SocketTransport(path: runtime.socketPath)
             owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: line.artifact.release))
             let folder = URL(fileURLWithPath: home + "/support")
-            hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: HostSyncTests.Backend(line), localTarget: nil)
+            hosts = HostsModel(listURL: folder.appending(path: "hosts.json"), backend: ScratchBackend(line), localTarget: nil)
             hosts.add(host)
             sync = HostBranchSync(hosts: hosts, git: .system, folder: folder, projects: folder.appending(path: "projects.json"))
             sync.openChat = { [unowned self] in chats.append(($0, $1)) }
@@ -351,6 +351,16 @@ import Testing
         #expect(try await s.prepare()?.notice == "A merge is in progress in “main” on Scratch.")
         #expect(s.offered.isEmpty)
         try s.write("both\n", "a.txt", at: path)
+        // So does a task that checks the resolution before anything is staged.
+        let ready = try await s.sync.prepare(on: s.host, for: .task("Build"), s.context)
+        let run = try await ready.connection.startTask(ready.worktree, task: RemoteTaskSpec(argv: ["true"]))
+        var hasFinished = false
+        ready.connection.onEvent = { if $0 == run.run.id, case .finished = $1 { hasFinished = true } }
+        _ = try await ready.connection.call(.attach(run: run.run.id, after: 0))
+        for _ in 0..<200 where !hasFinished { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(hasFinished)
+        _ = try await ready.connection.call(.stop(run: run.run.id))
+        ready.connection.close()
         await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
         await s.changes.commit("main", message: "Merge", sync: s.sync, context: s.context, host: s.host)
         #expect(s.read("a.txt") == "both\n" && s.standing()?.relation == .equal)
@@ -490,9 +500,19 @@ import Testing
         _ = try #require(try await s.prepare())
         try await s.git("config", "core.hooksPath", s.home + "/hooks", at: path)
         try s.write("there\n", "b.txt", at: path)
-        await s.changes.refresh("feature", sync: s.sync, root: s.repo, host: s.host)
-        await s.changes.commit("feature", message: "There", sync: s.sync, context: s.context, host: s.host)
-        #expect(s.changes.failures[place] == nil && s.status("feature")?.hookAdditions?.files == ["made.txt"])
+        var kept: [HostBranchPlace] = []
+        s.sync.onCommit = { kept.append($0) }
+        for undoes in [true, false] {
+            await s.changes.refresh("feature", sync: s.sync, root: s.repo, host: s.host)
+            await s.changes.commit("feature", message: "There", sync: s.sync, context: s.context, host: s.host)
+            #expect(s.changes.failures[place] == nil && s.status("feature")?.hookAdditions?.files == ["made.txt"])
+            // Runs count as reviewed only once the commit stays.
+            #expect(kept.isEmpty)
+            guard undoes, let additions = s.status("feature")?.hookAdditions else { continue }
+            await s.changes.settle(additions, in: "feature", undoing: true, sync: s.sync, context: s.context, host: s.host)
+            #expect(kept.isEmpty && s.status("feature")?.isClean == false)
+            try? FileManager.default.removeItem(atPath: path + "/made.txt")
+        }
         let local = try await s.head("feature")
         #expect(local != before)
         try await s.git("switch", "--quiet", "main")
@@ -503,6 +523,42 @@ import Testing
         #expect(s.notices.count == 1 && s.notices.first?.contains("Keep Commit") == true && s.chats.isEmpty)
         #expect(try await s.head("feature") == local)
         #expect(try await s.head() == main)
+        let additions = try #require(s.status("feature")?.hookAdditions)
+        await s.changes.settle(additions, in: "feature", undoing: false, sync: s.sync, context: s.context, host: s.host)
+        #expect(kept == [place])
+    }
+
+    @Test func aLinkOpensTheFileHereOnlyWhileBothSidesAreTheSame() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start(), place = HostBranchPlace(host: s.host.id, branch: "main")
+        await s.sync.refresh(s.context, on: s.host)
+        #expect(await s.sync.isSameHere("b.txt", in: place, s.context))
+        // One edited file, listed, and then another one instead.
+        try s.write("there\n", "a.txt", at: path)
+        await s.sync.noteWorkEnded(s.context, on: s.host)
+        await s.changes.refresh("main", sync: s.sync, root: s.repo, host: s.host)
+        try s.write("a\n", "a.txt", at: path)
+        try s.write("there\n", "b.txt", at: path)
+        await s.sync.noteWorkEnded(s.context, on: s.host)
+        #expect(await !s.sync.isSameHere("b.txt", in: place, s.context))
+        // A commit here since the last look.
+        try s.write("b\n", "b.txt", at: path)
+        await s.sync.noteWorkEnded(s.context, on: s.host)
+        #expect(await s.sync.isSameHere("b.txt", in: place, s.context))
+        try await s.commit("here\n", "b.txt")
+        #expect(await !s.sync.isSameHere("b.txt", in: place, s.context))
+    }
+
+    @Test func theChatsBranchIsComparedWhileAnotherIsCheckedOut() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let path = try await s.start()
+        try await s.git("switch", "--quiet", "-c", "other")
+        try await s.commit("there\n", "a.txt", at: path)
+        s.sync.shown = HostBranchPlace(host: s.host.id, branch: "main")
+        await s.sync.refresh(s.context, on: s.host)
+        #expect(s.standing("main")?.relation == .remoteAhead)
     }
 
     @Test func anotherBranchsRunKeepsThisOnesStanding() async throws {
@@ -549,8 +605,8 @@ import Testing
     }
 
     @Test func aFilesEntryKeepsItsBranchAndPath() {
-        let file = SmartEntry.HostBranchFile(HostBranchPlace(host: UUID(), branch: "feature/a b%é"), path: "Sources/x y.swift")
-        #expect(SmartEntry.HostBranchFile(file.entry.id) == file)
-        #expect(SmartEntry.HostBranchFile("worktree-diff/x/y/z") == nil)
+        let file = SmartEntry.HostFile(HostBranchPlace(host: UUID(), branch: "feature/a b%é"), path: "Sources/x y.swift")
+        #expect(SmartEntry.HostFile(file.entry.id) == file)
+        #expect(SmartEntry.HostFile("worktree-diff/x/y/z") == nil)
     }
 }

@@ -56,11 +56,11 @@ extension WorkspaceWindowModel {
     }
 
     /// What a host changed in a file, or the text of one it didn't, as the open pane last loaded it.
-    func hostFileChatContext(_ ref: SmartEntry.RemoteDiff, title: String) -> ChatAttachment {
-        guard let change = remoteChangesState.cachedChange(for: ref) else {
-            if let root = git?.root, let text = remoteChangesState.readText(of: ref, root: root) {
+    func hostFileChatContext(_ ref: SmartEntry.HostFile, title: String) -> ChatAttachment {
+        guard let change = hostChanges.shownChange(for: ref) else {
+            if let text = hostChanges.readText(of: ref) {
                 let host = ExecutionHostsModel.shared.list.hosts.first { $0.id == ref.host }?.name ?? "the host"
-                let branch = ref.worktree.flatMap { hostSync.status(of: $0, root: root, host: ref.host)?.branch?.name }.map { " (worktree on branch \($0))" } ?? ""
+                let branch = ref.branch.map { " (branch \($0))" } ?? ""
                 return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded("File on \(host)\(branch): \(ref.path)\n\n\(text)"), path: ref.path)
             }
             return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(ref.path) is unavailable.", path: ref.path)
@@ -91,15 +91,14 @@ extension WorkspaceWindowModel {
             return ChatAttachment(kind: .changes, title: title, text: "Diff for \(entry.title) is unavailable (no Git repository).", path: entry.title)
         }
 
-        if let ref = SmartEntry.RemoteDiff(entry.id) {
+        if let ref = SmartEntry.HostFile(entry.id) {
             return hostFileChatContext(ref, title: title)
         }
 
         if isBranchDiff {
-            let worktree = SmartEntry.branchDiffWorktree(entry.id)
-            let context = branchChangesContext.showing(worktree), state = branchChangesState.state(for: worktree)
+            let context = branchChangesContext, state = branchChangesState
             if state.base(for: context.branch) == nil { await state.refresh(context) }
-            guard worktree == nil || context.target != nil, let base = state.base(for: context.branch) else {
+            guard let base = state.base(for: context.branch) else {
                 return ChatAttachment(kind: .changes, title: title,
                                       text: "Branch: \(context.branch)\nFile: \(entry.title)\nNo base branch selected in Changes › Branch Changes.",
                                       path: entry.title)
@@ -108,7 +107,7 @@ extension WorkspaceWindowModel {
                 ?? GitBranchDiff.File(path: entry.title, status: "M")
             var text = "Branch: \(context.branch)\nBase: \(GitBranchDiff.displayName(base))\nFile: \(entry.title) [\(file.status)]"
             do {
-                let patch = try await hostGit(at: git.root).displayPatch(.branch(file.path, original: file.original, base: base, branch: context.tip))
+                let patch = try await hostGit(at: git.root).displayPatch(.branch(file.path, original: file.original, base: base, branch: "HEAD"))
                 text += patch.isEmpty
                     ? "\n\nNo committed changes to this file since \(GitBranchDiff.displayName(base))."
                     : "\n\nDiff:\n" + CommitDiffBudgeter.budget(String(decoding: patch, as: UTF8.self), maxTotalChars: 8000)

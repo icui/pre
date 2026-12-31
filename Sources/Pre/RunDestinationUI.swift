@@ -30,52 +30,68 @@ extension WorkspaceWindowModel {
         get { mainFolder.map { RunDestinations.shared.preference(for: $0) } ?? RunDestinationPreference() }
         set {
             guard let mainFolder else { return }
-            let previous = RunDestinations.shared.preference(for: mainFolder)
-            if case .remote(let oldID, _) = previous.host, previous.host != newValue.host {
-                hostSync.cancelPendingSave(for: git?.root ?? mainFolder, on: oldID)
-            }
             RunDestinations.shared.set(newValue, for: mainFolder)
             objectWillChange.send()
-            // Files saved while work ran elsewhere weren't sent. Shells still open there need them.
-            if previous.host != newValue.host, case .remote(let id, _) = newValue.host,
-               let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == id }) {
-                hostSync.noteSaved(in: mainFolder, root: git?.root ?? mainFolder, savedPaths: [], on: host)
-            }
         }
     }
 
-    /// Run this workspace's tasks, terminals and new chats on `host` (nil: This Mac) from now on, in
-    /// `worktree` or its synced copy.
-    func chooseRunHost(_ host: ExecutionHostProfile?, worktree: ChosenWorktree? = nil) {
-        runDestinationPreference = RunDestinationPreference(host: host.map { .remote(id: $0.id, name: $0.name) } ?? .thisMac, worktree: worktree)
+    /// Run this workspace's tasks, terminals and new chats on `host` (nil: This Mac) from now on.
+    func chooseRunHost(_ host: ExecutionHostProfile?) {
+        runDestinationPreference = RunDestinationPreference(host: host.map { .remote(id: $0.id, name: $0.name) } ?? .thisMac)
     }
 
-    /// New Worktree under Run On: runs go there from now on.
-    func newHostWorktree(on host: ExecutionHostProfile, asksForName: Bool) {
-        guard let mainFolder else { return }
-        let hasUnsavedEdits = !unsavedDrafts(in: git?.root ?? mainFolder).isEmpty
-        Task { await hostSync.newWorktree(for: mainFolder, on: host, asksForName: asksForName, hasUnsavedEdits: hasUnsavedEdits) { chooseRunHost(host, worktree: $0) } }
-    }
-
-    /// Runs go to the synced copy once the worktree they used is gone.
-    func leaveWorktrees(_ gone: [ManagedWorktreeStatus], on host: ExecutionHostProfile) {
-        if gone.contains(where: { $0.id == branchChangesState.worktree }) { branchChangesState.worktree = nil }
-        let place = runDestinationPreference
-        guard place.host.hostID == host.id, let worktree = place.worktree, gone.contains(where: { $0.id == worktree.id }) else { return }
-        chooseRunHost(host)
-        hostSync.tellSwitched(from: worktree, on: host.name)
-    }
-
-    /// The places a run can name: This Mac, and each host's synced copy and worktrees.
+    /// The places a run can name: This Mac and each host.
     var runPlaces: [RunDestinationPreference] {
-        let root = git?.root ?? mainFolder
-        return [RunDestinationPreference()] + ExecutionHostsModel.shared.list.hosts.flatMap { profile in
-            let host = TaskHost.remote(id: profile.id, name: profile.name)
-            let worktrees = root.map { hostSync.worktrees(root: $0, host: profile.id) } ?? []
-            return [RunDestinationPreference(host: host)] + worktrees.map {
-                RunDestinationPreference(host: host, worktree: ChosenWorktree(id: $0.id, branch: $0.branch?.name ?? $0.label))
-            }
+        [RunDestinationPreference()] + ExecutionHostsModel.shared.list.hosts.map { RunDestinationPreference(host: .remote(id: $0.id, name: $0.name)) }
+    }
+
+    // MARK: Branches on hosts
+
+    /// What work on a host needs to know about the repository here. Throws outside a Git repository.
+    func hostBranchContext() async throws -> HostBranchContext {
+        if let git { return hostBranchContext(git.root) }
+        guard let mainFolder else { throw CancellationError() }
+        return hostBranchContext(try await GitTransfer.repositoryRoot(mainFolder))
+    }
+
+    func hostBranchContext(_ root: URL) -> HostBranchContext {
+        HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch,
+                          drafts: { [weak self] in Set(self?.unsavedDrafts(in: root).keys.map { $0 } ?? []) },
+                          changeCheckout: { [weak self] write in
+            guard let self else { throw CancellationError() }
+            defer { refreshGit(immediate: true) }
+            try await write(hostGit(at: root))
+            await markCommittedChatReviews(in: root, amendedFrom: nil)
+        })
+    }
+
+    /// Commits made in a branch's worktree on a host cover its chats' runs.
+    func connectHostBranches() {
+        hostBranches.openChat = { [weak self] place, prompt in
+            guard let self, let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == place.host }) else { return }
+            newChat(prompt: prompt, attachments: [], place: ChatPlace(host: .remote(id: host.id, name: host.name), branch: place.branch, isFixed: true))
         }
+        hostBranches.onCommit = { [weak self] in self?.chats.markReviewed(committedIn: $0.branch, on: $0.host) }
+    }
+
+    /// Checks the chosen host's worktrees again.
+    func refreshChosenHost() {
+        guard let git, let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == runDestinationPreference.host.hostID }) else { return }
+        let context = hostBranchContext(git.root)
+        Task { await hostBranches.refresh(context, on: host) }
+    }
+
+    /// A task, terminal command or chat reply finished there, so files and commits may have changed.
+    func noteHostWorkEnded(on hostID: UUID) {
+        guard let root = git?.root, let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return }
+        let context = hostBranchContext(root)
+        Task { await hostBranches.noteWorkEnded(context, on: host) }
+    }
+
+    /// `branch` is gone here. Hosts may still have a worktree of it.
+    func offerHostDeletion(ofDeleted branch: String) async {
+        guard let root = git?.root else { return }
+        await hostBranches.offerDeletion(ofDeleted: branch, hostBranchContext(root))
     }
 
     /// How to replace a workspace's host that was removed, for alerts.
@@ -90,15 +106,10 @@ extension WorkspaceWindowModel {
         return nil
     }
 
-    /// Why nothing can start in `place`: its host is gone, or its worktree.
-    func runProblem(_ place: RunDestinationPreference) -> String? {
-        runHostProblem(place.host) ?? (git?.root ?? mainFolder).flatMap { hostSync.worktreeProblem(place, root: $0) }
-    }
-
-    /// "nuc · Synced copy": where runs in `place` work.
+    /// "nuc · main": where runs in `place` work.
     func runPlace(_ place: RunDestinationPreference) -> String {
-        if let worktree = place.worktree { return "\(place.host.displayName) · Worktree \(worktree.branch)" }
-        return "\(place.host.displayName) · \(place.host == .thisMac ? mainFolder?.lastPathComponent ?? "This window" : "Synced copy")"
+        guard let detail = place.host == .thisMac ? mainFolder?.lastPathComponent : git?.checkedOutBranch else { return place.title }
+        return "\(place.title) · \(detail)"
     }
 
     /// Unsaved text of files inside the repository, by repository-relative path, as it would be saved.
@@ -115,13 +126,6 @@ extension WorkspaceWindowModel {
         return drafts
     }
 
-    /// `unsavedDrafts(in:)` without ignored files, which no transfer holds.
-    func sendableDrafts(in root: URL) async -> [String: Data] {
-        let drafts = unsavedDrafts(in: root)
-        let sendable = Set(await GitSnapshot.sendableDrafts(Array(drafts.keys), root: root))
-        return drafts.filter { sendable.contains($0.key) }
-    }
-
     func showRunOptions(for task: TaskDefinition? = nil) {
         let tasks = tasksCatalog.tasks
         guard mainFolder != nil, let first = task ?? tasks.first(where: { $0.label == selectedTitlebarTaskLabel }) ?? tasks.first else {
@@ -129,55 +133,6 @@ extension WorkspaceWindowModel {
             return
         }
         runOptions = RunOptionsController(window: self, task: first)
-    }
-
-    /// Schedules a background sync when files inside this workspace are saved and its remote
-    /// host is using the synced folder. Always clears remembered uploaded drafts for saved files,
-    /// even when another destination is currently selected.
-    func noteFilesSaved(_ urls: [URL]) {
-        guard let mainFolder else { return }
-        let root = git?.root ?? mainFolder
-        let prefix = FileNode.canonical(root).path + "/"
-        let paths = urls.compactMap { url -> String? in
-            let path = FileNode.canonical(url).path
-            guard path.hasPrefix(prefix) else { return nil }
-            let relative = String(path.dropFirst(prefix.count))
-            return GitSnapshot.isPrivate(relative) ? nil : relative
-        }
-        guard !paths.isEmpty else { return }
-        hostSync.clearUploadedDrafts(in: root, savedPaths: paths)
-        guard case .remote(let hostID, _) = runDestinationPreference.host,
-              let host = ExecutionHostsModel.shared.list.hosts.first(where: { $0.id == hostID }) else { return }
-        hostSync.noteSaved(in: mainFolder, root: root, savedPaths: paths, on: host)
-    }
-
-    /// Bring the synced folder on `host` up to date, for shells already open in it.
-    func syncNow(on host: ExecutionHostProfile, showingChanges: Bool = false) {
-        guard let mainFolder else { return }
-        Task { [weak self] in
-            guard let self else { return }
-            let problem = await hostSync.syncNow(mainFolder, on: host, showingChanges: showingChanges)
-            if git == nil { refreshGit(immediate: true) }
-            if let problem { presentRunError(title: "Couldn’t Sync to \(host.name)", message: problem) }
-        }
-    }
-
-    /// Choose which held files go to `host`, then send them.
-    func reviewFilesNotSent(to host: ExecutionHostProfile) {
-        guard let mainFolder else { return }
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                if try await hostSync.reviewHeldFiles(mainFolder, on: host) { syncNow(on: host) }
-            } catch {
-                presentRunError(title: "Couldn’t Read the Files", message: error.localizedDescription)
-            }
-        }
-    }
-
-    /// A task or terminal command finished, so files where it ran may have changed.
-    func noteHostWorkEnded(on host: UUID, in worktree: ChosenWorktree?) {
-        if worktree == nil { hostSync.noteWorkEnded(on: host) } else { hostSync.noteWorktreeWorkEnded(root: git?.root ?? mainFolder, on: host) }
     }
 
     func presentRunError(title: String, message: String) {
@@ -196,32 +151,24 @@ final class RunOptionsController: ObservableObject, Identifiable {
     weak var window: WorkspaceWindowModel?
     @Published var taskLabel: String
     @Published var place: RunDestinationPreference
-    @Published var includeDrafts = true
-    @Published private(set) var draftPaths: [String] = []
 
     init(window: WorkspaceWindowModel, task: TaskDefinition) {
         self.window = window
         taskLabel = task.label
         place = window.runDestinationPreference
-        guard let root = window.git?.root else { return }
-        Task { [weak self] in
-            // Ignored files' unsaved edits are never sent, so they aren't offered or counted.
-            guard let drafts = await self?.window?.sendableDrafts(in: root) else { return }
-            self?.draftPaths = drafts.keys.sorted()
-        }
     }
 
     var tasks: [TaskDefinition] { window?.tasksCatalog.tasks ?? [] }
 
     var problem: String? {
         guard let window else { return "The window closed." }
-        return window.runProblem(place)
+        return window.runHostProblem(place.host)
     }
 
     func run() {
         guard let window, let task = tasks.first(where: { $0.label == taskLabel }) else { return }
         window.runOptions = nil
-        window.runTask(task, on: place, includeDrafts: draftPaths.isEmpty ? nil : includeDrafts)
+        window.runTask(task, on: place)
     }
 }
 
@@ -270,16 +217,8 @@ struct RunOptionsSheet: View {
                 Label(options.window?.runPlace(options.place) ?? "", systemImage: "arrow.right.circle")
                     .accessibilityIdentifier("PreRunDestination")
                 Text(options.place.host == .thisMac ? "Runs directly in the workspace folder and can change its files."
-                     : options.place.worktree.map { "Uses the files of the branch \($0.branch) there, not your files here. Nothing is sent." }
-                     ?? "Your files on \(options.place.host.displayName), updated before the task starts. Terminals and chats there share it, and build caches stay.")
+                     : "Runs in this branch’s own folder on \(options.place.host.displayName). New commits are sent first; edits you haven’t committed stay here.")
                     .foregroundStyle(.secondary)
-                if options.place.host != .thisMac, options.place.worktree == nil, !options.draftPaths.isEmpty {
-                    Toggle("Include unsaved changes in \(options.draftPaths.count == 1 ? "1 file" : "\(options.draftPaths.count) files")",
-                           isOn: $options.includeDrafts)
-                        .toggleStyle(.switch)
-                        .controlSize(.small)
-                        .help(options.draftPaths.joined(separator: "\n"))
-                }
             }
         }
         .font(.callout)
@@ -302,45 +241,37 @@ struct RunLocationSubmenu: View {
 
         var body: some View {
             if window.mainFolder != nil {
-                Menu("Run On") { MacRunLocationMenu(window: window, isHeaded: false) }
+                Menu("Run On") { MacRunLocationMenu(window: window) }
             }
         }
     }
 }
 
-/// `RunLocationMenu` for the window's workspace.
+/// `HostBranchLocationMenu` for the window's workspace.
 struct MacRunLocationMenu: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
     @ObservedObject private var hosts = ExecutionHostsModel.shared
-    var isHeaded = true
 
-    init(window: WorkspaceWindowModel, isHeaded: Bool = true) {
-        self.window = window
-        self.isHeaded = isHeaded
-    }
+    init(window: WorkspaceWindowModel) { self.window = window }
 
     var body: some View {
         if let root = window.git?.root ?? window.mainFolder {
-            let place = window.runDestinationPreference, host = place.host
-            RunLocationMenu(hosts: hosts, sync: window.hostSync, root: root, chosen: hosts.list.hosts.first { $0.id == host.hostID },
-                            worktree: place.worktree, worktreeProblem: GitTransfer.worktreeProblem(window.git?.status), problem: window.runHostProblem(host), isHeaded: isHeaded, actions: .init(
-                choose: { window.chooseRunHost($0, worktree: $1) },
-                newWorktree: { window.newHostWorktree(on: $0, asksForName: $1) },
-                syncNow: { window.syncNow(on: $0, showingChanges: $1) },
-                reviewFiles: { window.reviewFilesNotSent(to: $0) },
-                bringCommits: { window.bringCommits(from: $0) },
-                addHost: { window.isAddingRunHost = true },
-                manageHosts: { window.showHostSettings() }))
+            let host = window.runDestinationPreference.host
+            HostBranchLocationMenu(sync: window.hostBranches, context: window.hostBranchContext(root), host: hosts.list.hosts.first { $0.id == host.hostID },
+                                   branch: window.git?.checkedOutBranch, problem: window.runHostProblem(host),
+                                   choose: { window.chooseRunHost($0) },
+                                   showChanges: { window.showWorkingChanges() },
+                                   addHost: { window.isAddingRunHost = true },
+                                   manageHosts: { window.showHostSettings() })
         }
     }
 }
 
-/// `ChatLocationButton` for a chat in the window.
-struct MacChatLocationButton: View {
+/// `HostBranchChatBadge` for a chat in the window. Nothing for one on this Mac.
+struct MacChatHostBadge: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject private var destinations = RunDestinations.shared
-    @ObservedObject private var hosts = ExecutionHostsModel.shared
     let session: ChatSession
     let showsName: Bool
 
@@ -351,15 +282,10 @@ struct MacChatLocationButton: View {
     }
 
     var body: some View {
-        let chat = window.chatPlace(session)
-        let place = RunDestinationPreference(host: chat.host, worktree: chat.worktree)
-        ChatLocationButton(
-            sync: window.hostSync, root: window.git?.root ?? window.mainFolder, place: place, runOn: window.runDestinationPreference,
-            isStarted: session.place != nil, problem: window.runProblem(place), localChanges: window.git?.status.changes.count,
-            showsName: showsName,
-            runNewWorkHere: { window.chooseRunHost(hosts.list.hosts.first { $0.id == place.host.hostID }, worktree: place.worktree) },
-            showChanges: window.git == nil ? nil : { window.showChanges(of: session) }
-        ) { MacRunLocationMenu(window: window) }
+        let place = window.chatPlace(session)
+        if place.host != .thisMac, let branch = place.branch {
+            HostBranchChatBadge(host: place.host.displayName, branch: branch, current: window.git?.checkedOutBranch, showsName: showsName) { window.switchBranch($0) }
+        }
     }
 }
 
@@ -381,7 +307,7 @@ private struct RunDestinationMenusItems: View {
     var body: some View {
         if window.mainFolder != nil {
             let place = window.runDestinationPreference
-            Text(window.runProblem(place) ?? "Runs on \(window.runPlace(place))")
+            Text(window.runHostProblem(place.host) ?? "Runs on \(window.runPlace(place))")
             Button("Run Task with Options…") { window.showRunOptions() }
                 .disabled(window.tasksCatalog.tasks.isEmpty)
         }

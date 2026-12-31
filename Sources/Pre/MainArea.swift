@@ -27,7 +27,7 @@ struct MainArea: View {
             FileExplorer(model: explorer, window: model)
                 .id(explorer.root)
         } else if fileModeOverride == nil, let entry, let repo = model.git, let shown = model.hostFile(shownBy: entry) {
-            HostFileView(entry: entry, ref: shown.ref, mode: shown.mode, repo: repo, window: model)
+            HostFileView(entry: entry, file: shown.file, mode: shown.mode, repo: repo, window: model)
                 .id("host:\(entry.id)")
         } else if let entry, entry.kind == .file, let mode = fileModeOverride ?? model.fileModes[entry.id], mode != .file {
             if mode == .preview, let url = entry.url {
@@ -113,12 +113,12 @@ struct MainArea: View {
                     Spacer()
                     if let hostID = history.hostID {
                         let hostName = history.hostName ?? "Host"
-                        let title = history.hostPlace == .hostFolder ? "New Terminal Here" : "New Terminal on \(RunDestinationPreference(host: .remote(id: hostID, name: hostName), worktree: history.hostWorktree).title)"
+                        let title = history.hostBranch.map { "New Terminal on \(hostName) · \($0)" } ?? "New Terminal Here"
                         Button(title) {
-                            if history.hostPlace == .hostFolder {
-                                model.openHostDirectoryTerminal(hostID: hostID, directory: history.directory.path)
+                            if let branch = history.hostBranch {
+                                model.newRemoteTerminal(on: hostID, hostName: hostName, branch: branch)
                             } else {
-                                model.newRemoteTerminal(on: hostID, hostName: hostName, worktree: history.hostWorktree)
+                                model.openHostDirectoryTerminal(hostID: hostID, directory: history.directory.path)
                             }
                         }
                     } else {
@@ -150,7 +150,7 @@ struct MainArea: View {
             SearchableTerminalView(controller: controller)
                 .id(ObjectIdentifier(controller))
         } else if let entry, entry.kind == .terminal, let start = model.terminals.session(entry.id)?.starting {
-            HostTerminalStartingView(start, sync: model.hostSync) {
+            HostTerminalStartingView(start, sync: model.hostBranches) {
                 Button("Retry") { model.retryStartingTerminal(entry.id) }
                     .buttonStyle(.borderedProminent)
                 Button("Open on This Mac") { model.openLocalTerminal(insteadOf: entry.id) }

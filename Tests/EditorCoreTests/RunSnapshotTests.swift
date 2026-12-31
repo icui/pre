@@ -158,112 +158,24 @@ import Testing
         #expect(chat.run.badge == .done)
     }
 
-    @Test func commitMarksRemoteReviewsOnlyOnceSettledOnHost() throws {
+    /// A commit made here has none of a host's changes. One made on the host settles that branch's idle chats there.
+    @Test func aHostsRunsAreReviewedOnlyByItsOwnCommit() throws {
         let hostA = UUID(), hostB = UUID()
-        let turnEnded = Date(timeIntervalSince1970: 1_000)
-
         var sessions = ChatSessions()
-        func addRemoteChat(_ title: String, host: UUID, paths: [String], skipped: Int? = nil) -> String {
-            let added = sessions.add(provider: .claude, title: title)
+        func add(_ host: UUID, _ branch: String) -> String {
+            let added = sessions.add(provider: .claude, title: branch)
             sessions.update(added.id) { chat in
-                chat.place = ChatPlace(host: .remote(id: host, name: "Host"))
+                chat.place = ChatPlace(host: .remote(id: host, name: "Host"), branch: branch)
                 chat.apply(.turnCompleted(summary: nil, usage: nil))
-                var review = RunReview(
-                    afterMessageID: nil,
-                    changes: paths.map { RunFileChange(path: $0, kind: .modified, before: .text("old\n"), after: .text("new\n"), isReported: true) },
-                    skipped: skipped
-                )
-                review.hostTurnEnded = turnEnded.timeIntervalSince1970
-                chat.addHostReview(review)
+                chat.addHostReview(RunReview(afterMessageID: nil, changes: [
+                    RunFileChange(path: "a.swift", kind: .modified, before: .text("old\n"), after: .text("new\n"), isReported: true)]))
             }
             return added.id
         }
-
-        let aSingle = addRemoteChat("a-single", host: hostA, paths: ["sub/a.swift"])
-        let aTwo = addRemoteChat("a-two", host: hostA, paths: ["sub/a.swift", "sub/b.swift"])
-        let aSkipped = addRemoteChat("a-skipped", host: hostA, paths: ["sub/a.swift"], skipped: 1)
-        let bSingle = addRemoteChat("b-single", host: hostB, paths: ["sub/a.swift"])
-
-        var recordA = HostSyncRecord()
-        recordA.synced = Date(timeIntervalSince1970: 990)
-        recordA.pausesSaves = true
-        recordA.changes = HostChanges(files: [
-            HostFile(path: "sub/a.swift", version: "100644 older", isConflict: false),
-            HostFile(path: "sub/b.swift", version: "100644 bbb", isConflict: false),
-        ], revision: "r1")
-
-        var recordB = HostSyncRecord()
-        recordB.synced = Date(timeIntervalSince1970: 1_010)
-        recordB.changes = HostChanges(files: [
-            HostFile(path: "sub/a.swift", version: "100644 ccc", isConflict: false),
-        ], revision: "r2")
-
-        // Committing a local edit while hostA still has unretrieved sub/a.swift marks nothing.
-        let beforeRetrieve = sessions.markReviewedForCommit(
-            committedPaths: ["/repo/sub/a.swift"],
-            dirtyPaths: [],
-            normalize: { "/repo/sub/\($0)" },
-            normalizeHostPath: { "/repo/\($0)" },
-            isPendingOnHost: { host, path, editedAt in
-                (host == hostA ? recordA : recordB).hasUnretrievedChange(path, editedAt: editedAt)
-            }
-        )
-        #expect(beforeRetrieve == 0)
-        #expect(sessions.session(aSingle)?.run.badge == .review)
-
-        // Retrieving sub/a.swift from hostA (even before background sync runs) settles it on hostA,
-        // so committing it marks a-single reviewed, leaves a-two (b.swift still pending),
-        // leaves a-skipped (unnamed binary/private file), and leaves b-single (different host).
-        recordA.noteRetrieved(["sub/a.swift": "100644 aaa"])
-        #expect(recordA.changes?.files.map(\.path) == ["sub/b.swift"])
-        #expect(!recordA.hasUnretrievedChange("sub/a.swift", editedAt: turnEnded))
-        #expect(recordA.hasUnretrievedChange("sub/b.swift", editedAt: turnEnded))
-
-        let afterRetrieve = sessions.markReviewedForCommit(
-            committedPaths: ["/repo/sub/a.swift"],
-            dirtyPaths: [],
-            normalize: { "/repo/sub/\($0)" },
-            normalizeHostPath: { "/repo/\($0)" },
-            isPendingOnHost: { host, path, editedAt in
-                (host == hostA ? recordA : recordB).hasUnretrievedChange(path, editedAt: editedAt)
-            }
-        )
-        #expect(afterRetrieve == 1)
-        #expect(sessions.session(aSingle)?.run.badge == .done)
-        #expect(sessions.session(aTwo)?.run.badge == .review)
-        #expect(sessions.session(aSkipped)?.run.badge == .review)
-        #expect(sessions.session(bSingle)?.run.badge == .review)
-
-        // Direct remote commit of sub/b.swift from hostA clears a-two even before noteRetrieved runs.
-        let afterDirectCommit = sessions.markReviewedForCommit(
-            committedPaths: ["/repo/sub/b.swift"],
-            dirtyPaths: [],
-            normalize: { "/repo/sub/\($0)" },
-            normalizeHostPath: { "/repo/\($0)" },
-            isPendingOnHost: { host, path, editedAt in
-                if host == hostA, path == "sub/b.swift" { return false }
-                return (host == hostA ? recordA : recordB).hasUnretrievedChange(path, editedAt: editedAt)
-            }
-        )
-        #expect(afterDirectCommit == 1)
-        #expect(sessions.session(aTwo)?.run.badge == .done)
-        #expect(sessions.session(bSingle)?.run.badge == .review)
-
-        // Unsynced host with no settled entry stays pending.
-        let unsynced = HostSyncRecord()
-        #expect(unsynced.hasUnretrievedChange("sub/a.swift", editedAt: turnEnded))
-
-        // Pause Syncing: cached v1 is retired when live v2 is retrieved (isCurrent: true),
-        // while retrieving an older saved run (isCurrent: false) keeps newer cached v2 pending.
-        var paused = HostSyncRecord()
-        paused.synced = Date(timeIntervalSince1970: 1_010)
-        paused.changes = HostChanges(files: [
-            HostFile(path: "sub/a.swift", version: "100644 v1", isConflict: false),
-        ], revision: "r3")
-        paused.noteRetrieved(["sub/a.swift": "100644 v0"], isCurrent: false)
-        #expect(paused.hasUnretrievedChange("sub/a.swift", editedAt: Date(timeIntervalSince1970: 1_020)))
-        paused.noteRetrieved(["sub/a.swift": "100644 v2"], isCurrent: true)
-        #expect(paused.changes == nil)
-        #expect(!paused.hasUnretrievedChange("sub/a.swift", editedAt: Date(timeIntervalSince1970: 1_020)))
+        let chat = add(hostA, "main"), others = [add(hostA, "topic"), add(hostB, "main")]
+        #expect(sessions.markReviewedForCommit(committedPaths: ["/repo/a.swift"], dirtyPaths: [], normalize: { "/repo/\($0)" }) == 0)
+        sessions.markReviewed(committedIn: "main", on: hostA)
+        #expect(sessions.session(chat)?.run.badge == .done)
+        #expect(others.allSatisfy { sessions.session($0)?.run.badge == .review })
     }
 }

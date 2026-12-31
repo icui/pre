@@ -39,18 +39,15 @@ struct IPadRunReviewCard: View {
                     }
             }
             if review.changesUnavailable {
-                Text(RunReview.unavailable(on: hostName, worktree: session.place?.worktree))
+                Text(RunReview.unavailable(on: hostName, branch: session.place?.branch))
                     .font(.caption).foregroundStyle(.paneSecondary)
             } else if let skipped = review.skipped {
                 Text("\(skipped) changed \(skipped == 1 ? "file isn’t" : "files aren’t") shown: binary, large or private.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             }
             HStack(spacing: 8) {
-                if let repo = model.git, let place = session.place, place.worktree != nil || model.chatHost(session) != nil {
-                    chatChangesButton(for: place) {
-                        model.remoteChanges.prepareForChat(place)
-                        model.openLink(repo.changes(remoteCount: model.remoteChangeCount), from: session.id)
-                    }
+                if model.git != nil, let place = session.place, model.chatHost(session) != nil {
+                    chatChangesButton(for: place) { model.showWorkingChanges(of: place, from: session.id) }
                 }
                 let open = review.changes.map(\.path).filter { !review.revertedPaths.contains($0) }
                 if !open.isEmpty {

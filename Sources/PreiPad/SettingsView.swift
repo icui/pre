@@ -44,7 +44,7 @@ private struct IPadSettingsContent: View {
             SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys()),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
-            SettingsCategory(.hosts, settings: settings(RemotePrefetchSettingsSection.keys), keywords: Self.hostsKeywords),
+            SettingsCategory(.hosts, keywords: Self.hostsKeywords),
             SettingsCategory(.git, keywords: Self.gitKeywords),
             SettingsCategory(.agents, group: "Agents", settings: settings(AgentSettingsSections<EmptyView>.hostKeys()),
                              keywords: AgentSettingsSections<EmptyView>.usageKeywords),
@@ -126,7 +126,6 @@ private struct IPadSettingsContent: View {
             DiffSettingsSection(context: context)
         case .hosts:
             HostsSections(model: hosts, explanation: "Pre connects over SSH with this iPad’s key when work needs a host, and installs Pre Server there if needed. Each project chooses where its tasks, terminals and new chats run with the location button in its toolbar.")
-            RemotePrefetchSettingsSection(context: context)
             Section {
                 Button("Add Host…", systemImage: "plus") { model.isAddingHost = true }
                     .accessibilityIdentifier("PreAddHostButton")

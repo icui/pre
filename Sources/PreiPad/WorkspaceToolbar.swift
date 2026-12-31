@@ -59,7 +59,7 @@ struct WorkspaceToolbarFit {
         for item in priority where model.showsToolbarItem(item) {
             var needed = Self.iconWidth
             switch item {
-            case .host where model.hostSync == nil, .branch where model.git == nil,
+            case .host where model.hostBranches == nil, .branch where model.git == nil,
                  .changes where model.toolbarChangeCount == 0,
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
@@ -90,11 +90,11 @@ struct WorkspaceToolbarFit {
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
-            (.activity, TitlebarActivityControl.title(activity), 140), (.host, model.runPlace?.title ?? "Choose Host", model.runWorktree == nil ? 120 : 200),
+            (.activity, TitlebarActivityControl.title(activity), 140), (.host, "Choose Host", 120),
             (.branch, model.git.map(TitlebarBranchControl.name) ?? "", 140)
         ]
-        // A chosen host's name is in its menu. A worktree says so, as work there isn't on the files here.
-        for (item, name, limit) in names where items.contains(item) && (item != .host || model.runHost == nil || model.runWorktree != nil) {
+        // A chosen host's name is in its menu.
+        for (item, name, limit) in names where items.contains(item) && (item != .host || model.runHost == nil) {
             let needed = Self.textWidth(name, limit: limit)
             guard needed <= room else { continue }
             room -= needed
@@ -117,6 +117,19 @@ extension IPadModel {
     var toolbarChangeCount: Int {
         guard let git else { return 0 }
         return git.status.changes.count + remoteChangeCount
+    }
+}
+
+/// Follows the model itself: the navigation bar doesn't build an item again while the list of items stays the same.
+private struct ToolbarBranchControl: View {
+    @ObservedObject var model: IPadModel
+    let showsName: Bool
+
+    var body: some View {
+        if let repo = model.git {
+            TitlebarBranchControl(repo: repo, showsName: showsName, switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
+                                  openChanges: { model.open(repo.changes) })
+        }
     }
 }
 
@@ -199,12 +212,7 @@ struct WorkspaceToolbar: ToolbarContent {
     @ViewBuilder private func control(_ item: TitlebarItem, _ fit: WorkspaceToolbarFit) -> some View {
         switch item {
         case .branch:
-            if let repo = model.git {
-                TitlebarBranchControl(repo: repo, isLocked: model.isCommittingRemoteChanges, showsName: fit.named.contains(.branch),
-                                      switchBranch: { model.switchBranch($0) }, newBranch: { model.newBranch() },
-                                      openChanges: { model.open(repo.changes) })
-                .beforeBranchSwitch { await model.shouldCheckOut($0) }
-            }
+            ToolbarBranchControl(model: model, showsName: fit.named.contains(.branch))
         case .changes:
             if let repo = model.git {
                 TitlebarChangesControl(count: model.toolbarChangeCount) {

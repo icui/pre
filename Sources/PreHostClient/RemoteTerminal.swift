@@ -13,23 +13,20 @@ public struct HostTerminalRecord: Codable, Equatable, Sendable, Identifiable {
     public let run: ExecutionRun
     /// The folder it was opened in.
     public let path: String
-    public let place: HostPlace
-    /// Set in a worktree.
-    public let worktree: ChosenWorktree?
+    /// Set in a branch's worktree.
+    public let branch: String?
 
-    /// With a `worktree`, `place` is that.
-    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, place: HostPlace, worktree: ChosenWorktree? = nil) {
+    public init(hostID: UUID, hostName: String, instance: UUID, run: ExecutionRun, path: String, branch: String? = nil) {
         self.hostID = hostID
         self.hostName = hostName
         self.instance = instance
         self.run = run
         self.path = path
-        self.place = worktree == nil ? place : .worktree
-        self.worktree = worktree
+        self.branch = branch
     }
 
-    /// "nuc", or "nuc · quiet-harbor" in a worktree.
-    public var placeTitle: String { worktree.map { "\(hostName) · \($0.branch)" } ?? hostName }
+    /// "nuc", or "nuc · quiet-harbor" in a branch's worktree.
+    public var placeTitle: String { branch.map { "\(hostName) · \($0)" } ?? hostName }
 
     public var id: String { Self.idPrefix + run.id.rawValue.uuidString }
 }
@@ -129,12 +126,12 @@ public final class RemoteTerminal: ObservableObject {
         self.open = open
     }
 
-    /// Open a shell in `worktree` (the synced folder is one to the host) over `connection`. A lost reply is looked up, never repeated.
-    public static func start(in worktree: Worktree, path: String, place: HostPlace, chosen: ChosenWorktree? = nil, host: ExecutionHostProfile, over connection: HostConnection,
+    /// Open a shell in the worktree of `branch` over `connection`. A lost reply is looked up, never repeated.
+    public static func start(in worktree: Worktree, path: String, branch: String, host: ExecutionHostProfile, over connection: HostConnection,
                              columns: Int = 80, rows: Int = 24) async throws -> HostTerminalRecord {
         guard case .run(let info) = try await connection.performOnce(.startTerminal(worktree: worktree, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startTerminal") }
-        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, place: place, worktree: chosen)
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: path, branch: branch)
     }
 
     /// Open a shell directly in `directory` on `host` (empty string uses `$HOME`).
@@ -143,7 +140,7 @@ public final class RemoteTerminal: ObservableObject {
         guard case .run(let info) = try await connection.performOnce(.startDirectoryTerminal(directory: directory, columns: columns, rows: rows)),
               let instance = connection.info?.instance else { throw HostConnectionError.unexpected("startDirectoryTerminal") }
         let resolved = info.terminal?.directory ?? directory
-        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: resolved, place: .hostFolder)
+        return HostTerminalRecord(hostID: host.id, hostName: host.name, instance: instance, run: info.run, path: resolved)
     }
 
     // MARK: Connection

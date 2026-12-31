@@ -76,21 +76,21 @@ public struct HostPathLink: Equatable, Sendable {
 
     /// Where the file is.
     public enum Target: Equatable, Sendable {
-        /// In the synced folder, by its path there.
-        case synced(String)
+        /// In the branch's worktree, by its path there.
+        case inWorktree(String)
         /// Elsewhere on the host, `/…` or `~/…`.
         case outside(String)
     }
 
-    /// `directory` is the shell's current folder and `syncedFolder` this project's folder on the host, if known.
-    public func target(in directory: String, syncedFolder: String?) -> Target {
+    /// `directory` is the shell's current folder and `worktree` the folder of the branch it's in, if any.
+    public func target(in directory: String, worktree: String?) -> Target {
         if path == "~" || path.hasPrefix("~/") { return .outside(path) }
         var parts: [Substring] = []
         for part in (path.hasPrefix("/") ? path : directory + "/" + path).split(separator: "/") where part != "." {
             if part == ".." { _ = parts.popLast() } else { parts.append(part) }
         }
         let full = "/" + parts.joined(separator: "/")
-        if let syncedFolder, full.hasPrefix(syncedFolder + "/") { return .synced(String(full.dropFirst(syncedFolder.count + 1))) }
+        if let worktree, full.hasPrefix(worktree + "/") { return .inWorktree(String(full.dropFirst(worktree.count + 1))) }
         return .outside(full)
     }
 

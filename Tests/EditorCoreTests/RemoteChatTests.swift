@@ -45,7 +45,7 @@ import Testing
     }
 
     @MainActor private final class Setup {
-        let home: String, repo: URL, owner: ServerOwner, line: SocketTransport, connection: HostConnection, folder: SyncedFolder
+        let home: String, repo: URL, owner: ServerOwner, line: SocketTransport, connection: HostConnection, folder: TestWorktree
         let workspace = Identity<Workspace>()
         let host = ExecutionHostProfile(name: "Scratch", address: .manual(user: "u", host: "h", port: 22, identityFile: "/k"))
         var account: AgentAccountBinding { .host(host.id, profile: "Work", configFolder: "~/.claude-work") }
@@ -57,16 +57,12 @@ import Testing
         init() async throws {
             home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path + "/rc-" + UUID().uuidString.prefix(8)
             repo = URL(fileURLWithPath: home + "/src")
-            try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+            try await TestRepository.make(at: repo, ["notes.txt": "one\ntwo\nthree\n"])
             let runtime = try RuntimeDirectory.prepare(home: home)
             line = SocketTransport(path: runtime.socketPath)
             owner = try #require(try ServerOwner.start(runtime: runtime, home: home, release: line.artifact.release))
-            try await GitTransfer.initialize(repo)
-            try Data("one\ntwo\nthree\n".utf8).write(to: repo.appending(path: "notes.txt"))
             connection = try await line.open(workspace)
-            let baseline = try await Self.baseline(repo)
-            _ = try await connection.send(baseline, folder: "~/synced/src", root: repo)
-            folder = try await connection.syncFolder(host: host.id, to: baseline)
+            folder = try await connection.worktree(for: repo, in: workspace, host: host.id)
             let scripts = try #require(Bundle.module.resourceURL).appending(path: "Fixtures/AgentSpike").path
             _ = try await connection.saveAgentProfiles([HostAgentProfile(
                 name: "Work", claudeConfigDir: "~/.claude-work",
@@ -74,9 +70,10 @@ import Testing
                               "FAKE_CLAUDE_STDIN_LOG": home + "/stdin"])], replacing: [])
         }
 
-        static func baseline(_ repo: URL) async throws -> GitBaseline {
-            let preview = try await GitTransfer.preview(workspace: repo)
-            return try await GitTransfer.capture(preview, untracked: preview.untracked)
+        /// The worktree again, after committing `files` here.
+        func update(_ files: [String: String]) async throws -> TestWorktree {
+            try await TestRepository.commit(files, in: repo)
+            return try await connection.worktree(for: repo, in: workspace, host: host.id)
         }
 
         func end() {
@@ -179,7 +176,7 @@ import Testing
         try write("project", in: s.folder.path + "/.claude")
 
         // The profile's own folder and the synced one, not the default account's.
-        let claude = try #require(try await s.connection.agentSkills(for: .claude, executable: "fake-claude-server.sh", profile: "Work"))
+        let claude = try #require(try await s.connection.agentSkills(for: .claude, executable: "fake-claude-server.sh", profile: "Work", inBranch: "main"))
         #expect(claude.map(\.name) == ["work", "project"] && claude[0].description == "About work")
         #expect(s.launches.isEmpty, "Claude isn't started to list them")
         let skill = claude[0].agentSkill(for: .claude)
@@ -202,7 +199,7 @@ import Testing
         let body = Data("---\nname: work\ndescription: About work\n---\n\nBody.\n".utf8)
         try body.write(to: file)
         let store = HostSkillStore()
-        let key = HostSkillStore.Key(folder: s.repo, hostID: s.host.id, profile: "Work", provider: .claude, worktree: nil)
+        let key = HostSkillStore.Key(folder: s.repo, hostID: s.host.id, profile: "Work", provider: .claude, branch: "main")
         let draft = ChatDraft(text: "Continue", skills: ["work"])
         var chat = ChatSession(id: "chat", title: "Test", provider: .claude, pinnedSkills: draft.skills)
         func resolve() async -> [AgentSkill] {
@@ -243,26 +240,16 @@ import Testing
         #expect(after.text.hasPrefix("Reply 3 from") && s.launches.components(separatedBy: "launch ").count == 2)
     }
 
-    /// Each folder is held by itself: the synced one, and every worktree.
-    @Test func worktreesAndTheSyncedFolderHoldOnlyThemselves() async throws {
+    /// Each branch's worktree is held by itself.
+    @Test func aWorktreeHoldsOnlyItself() async throws {
         let s = try await Setup()
         defer { s.end() }
-        let head = try await GitSnapshot.head(s.repo)
-        // The repository has no commit yet, so its files become the first one.
-        #expect(head == nil)
-        for arguments in [["add", "-A"], ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "--quiet", "-m", "first"]] {
-            _ = try await GitSnapshot.runner.data(arguments, in: s.repo.path)
-        }
-        let commit = try #require(try await GitSnapshot.head(s.repo))
-        _ = try await s.connection.send(commit: commit, folder: "~/synced/src") { haves in
-            try await GitTransfer.bundle(commit: commit, excluding: haves, root: s.repo)
-        }
-        func make(_ name: String) async throws -> HostWorktree {
-            try await s.connection.createWorktree(host: s.host.id, at: commit, names: [name], baseBranch: "main")
+        func make(_ name: String) async throws -> TestWorktree {
+            try await TestRepository.git("switch", "--quiet", "-c", name, "main", in: s.repo)
+            return try await s.connection.worktree(for: s.repo, in: s.workspace, host: s.host.id)
         }
         let one = try await make("one"), two = try await make("two")
-        func id(_ made: HostWorktree) -> String { made.worktree.id.value.uuidString.lowercased() }
-        func edit(_ made: HostWorktree, _ text: String) async throws -> Turn {
+        func edit(_ made: TestWorktree, _ text: String) async throws -> Turn {
             let request = ChatTurnRequest(history: [], message: ChatDraft(text: text, permission: .acceptEdits), resumeSessionID: nil)
             return s.follow(try await RemoteChat.start(HostChatTurn(provider: .claude, executable: "fake-claude-server.sh", request: request),
                                                        in: made.worktree, path: made.path, account: s.account, host: s.host, over: s.connection), permission: .acceptEdits)
@@ -270,26 +257,20 @@ import Testing
 
         let first = try await edit(one, "wait"), second = try await edit(two, "edit files")
         try await until("both ran") { first.text.contains("Waiting") && second.isOver }
-        // The synced folder and the other worktree go on; the one being edited waits.
-        try Data("one\ntwo\nthree\nfour\n".utf8).write(to: s.repo.appending(path: "notes.txt"))
-        let baseline = try await Setup.baseline(s.repo)
-        _ = try await s.connection.send(baseline, folder: "~/synced/src", root: s.repo)
-        #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
-        await #expect(throws: HostConnectionError.failure(.folderHeld)) { try await s.connection.cleanWorktree(id(one)) }
-        try await s.connection.cleanWorktree(id(two))
+        await #expect(throws: HostConnectionError.failure(.folderHeld)) { try await s.connection.cleanBranchWorktree("one") }
+        try await s.connection.cleanBranchWorktree("two")
         // A revert follows the same holds, and reaches only the worktree it names.
         await #expect(throws: HostConnectionError.failure(.folderHeld)) {
-            try await s.connection.revertFile("notes.txt", in: id(one), from: Data("one\ntwo\nthree\n".utf8), to: Data())
+            try await s.connection.revertFile("notes.txt", inBranch: "one", from: Data("one\ntwo\nthree\n".utf8), to: Data())
         }
-        try await s.connection.revertFile("made/here.txt", in: id(two), from: nil, to: Data("back\n".utf8))
+        try await s.connection.revertFile("made/here.txt", inBranch: "two", from: nil, to: Data("back\n".utf8))
         #expect(try String(contentsOfFile: two.path + "/made/here.txt", encoding: .utf8) == "back\n")
         #expect(!FileManager.default.fileExists(atPath: s.folder.path + "/made"))
-        #expect(try String(contentsOfFile: two.path + "/notes.txt", encoding: .utf8) != String(contentsOfFile: one.path + "/notes.txt", encoding: .utf8))
+        #expect(try String(contentsOfFile: two.path + "/notes.txt", encoding: .utf8) != "one\ntwo\nthree\n")
         #expect(try String(contentsOfFile: one.path + "/notes.txt", encoding: .utf8) == "one\ntwo\nthree\n")
-        #expect(try String(contentsOfFile: s.folder.path + "/notes.txt", encoding: .utf8) == "one\ntwo\nthree\nfour\n")
         #expect(await first.chat.run.stop() == nil)
         try await until("stopped") { first.isOver }
-        try await s.connection.cleanWorktree(id(one))
+        try await s.connection.cleanBranchWorktree("one")
     }
 
     @Test func anEditingTurnHoldsUpdatesAndAskingOnesDoNot() async throws {
@@ -297,27 +278,22 @@ import Testing
         defer { s.end() }
         let reading = s.follow(try await s.start("wait", .plan))
         try await until("reading") { reading.text.contains("Waiting") }
-        try Data("one\ntwo\nthree\nfour\n".utf8).write(to: s.repo.appending(path: "notes.txt"))
-        var baseline = try await Setup.baseline(s.repo)
-        _ = try await s.connection.send(baseline, folder: "~/synced/src", root: s.repo)
-        #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
+        #expect(try await s.update(["notes.txt": "one\ntwo\nthree\nfour\n"]).ensured.relation == .equal)
 
         let editing = s.follow(try await s.start("wait", .acceptEdits), permission: .acceptEdits)
         try await until("editing") { editing.text.contains("Waiting") }
-        try Data("new\n".utf8).write(to: s.repo.appending(path: "new.txt"))
-        baseline = try await Setup.baseline(s.repo)
-        _ = try await s.connection.send(baseline, folder: "~/synced/src", root: s.repo)
-        await #expect(throws: HostConnectionError.failure(.folderHeld)) { _ = try await s.connection.syncFolder(host: s.host.id, to: baseline) }
+        let held = try await s.update(["new.txt": "new\n"]).ensured
+        #expect(held.relation == .localAhead && held.hold == .running)
         #expect(!FileManager.default.fileExists(atPath: s.folder.path + "/new.txt"))
         _ = await editing.chat.run.stop()
         try await until("stopped") { editing.isOver }
-        #expect(try await s.connection.syncFolder(host: s.host.id, to: baseline).updated == 1)
+        #expect(try await s.connection.worktree(for: s.repo, in: s.workspace).ensured.relation == .equal)
 
-        // What the agent changed is kept, and reported.
+        // What the agent changed is kept, and holds the next update.
         let edits = s.follow(try await s.start("edit files", .acceptEdits), permission: .acceptEdits)
         try await until("edited") { edits.isOver }
-        let kept = try await s.connection.syncFolder(host: s.host.id, to: baseline)
-        #expect(Set(kept.hostPaths) == ["notes.txt", "docs/summary.md", "config.txt"] && !kept.isPaused)
+        let kept = try await s.update(["later.txt": "later\n"]).ensured
+        #expect(kept.hold == .uncommittedEdits && kept.status.changedFiles == 3)
         _ = await reading.chat.run.stop()
     }
 
@@ -353,17 +329,17 @@ import Testing
         defer { s.end() }
         let record = try await s.start("edit files", .acceptEdits), turn = s.follow(record, permission: .acceptEdits)
         try await until("edited") { turn.isOver }
-        let source = HostWorktreeSource(host: s.host, backend: HostSyncTests.Backend(s.line)) { s.workspace }
+        let source = HostWorktreeSource(host: s.host, backend: ScratchBackend(s.line)) { s.workspace }
         let changes = RunReview(host: try await source.chatChanges(record.run), afterMessageID: nil, reported: [], elsewhere: []).changes
         #expect(changes.map(\.path) == ["config.txt", "docs/summary.md", "notes.txt"])
         let copy = URL(fileURLWithPath: s.folder.path)
         func text(_ path: String) -> String? { try? String(contentsOf: copy.appending(path: path), encoding: .utf8) }
 
         // A file that changes after the plan is left alone; the others go back, created ones by going away.
-        let stale = try await source.revertPlans(for: changes, in: nil)
+        let stale = try await source.revertPlans(for: changes, inBranch: "main")
         #expect(stale.allSatisfy { $0.status == .clean })
         try Data((text("config.txt")! + "mine\n").utf8).write(to: copy.appending(path: "config.txt"))
-        let first = try await source.revert(stale, choices: [:], in: nil)
+        let first = try await source.revert(stale, choices: [:], inBranch: "main")
         #expect(first.reverted == ["docs/summary.md", "notes.txt"] && first.failures.count == 1)
         #expect(text("notes.txt") == "one\ntwo\nthree\n" && text("docs/summary.md") == nil && text("config.txt")?.hasSuffix("mine\n") == true)
 
@@ -371,13 +347,12 @@ import Testing
         let outside = URL(fileURLWithPath: s.home + "/outside.txt")
         try Data("outside\n".utf8).write(to: outside)
         try FileManager.default.createSymbolicLink(at: copy.appending(path: "link.txt"), withDestinationURL: outside)
-        let id = record.run.worktree.id.value.uuidString.lowercased()
-        await #expect(throws: HostConnectionError.self) { try await s.connection.revertFile("link.txt", in: id, from: Data("outside\n".utf8), to: nil) }
-        await #expect(throws: HostConnectionError.self) { try await s.connection.revertFile("../src/notes.txt", in: id, from: nil, to: Data()) }
+        await #expect(throws: HostConnectionError.self) { try await s.connection.revertFile("link.txt", inBranch: "main", from: Data("outside\n".utf8), to: nil) }
+        await #expect(throws: HostConnectionError.self) { try await s.connection.revertFile("../src/notes.txt", inBranch: "main", from: nil, to: Data()) }
         let editing = s.follow(try await s.start("wait", .acceptEdits), permission: .acceptEdits)
         try await until("editing") { editing.text.contains("Waiting") }
         await #expect(throws: HostConnectionError.failure(.folderHeld)) {
-            try await s.connection.revertFile("notes.txt", in: id, from: Data("one\ntwo\nthree\n".utf8), to: Data())
+            try await s.connection.revertFile("notes.txt", inBranch: "main", from: Data("one\ntwo\nthree\n".utf8), to: Data())
         }
         _ = await editing.chat.run.stop()
         #expect(text("notes.txt") == "one\ntwo\nthree\n" && (try? String(contentsOf: outside, encoding: .utf8)) == "outside\n")
@@ -396,11 +371,11 @@ import Testing
             RunFileChange(path: "rewritten.bat", kind: .modified, before: .text("old\n"), after: .text("new\n"), isReported: true),
             RunFileChange(path: "deleted.txt", kind: .deleted, before: .text("old\n"), after: nil, isReported: true)
         ]
-        let source = HostWorktreeSource(host: s.host, backend: HostSyncTests.Backend(s.line)) { s.workspace }
-        let plans = try await source.revertPlans(for: changes, in: nil)
+        let source = HostWorktreeSource(host: s.host, backend: ScratchBackend(s.line)) { s.workspace }
+        let plans = try await source.revertPlans(for: changes, inBranch: "main")
         let refused = RunRevertPlan.Status.unavailable("Git converts its line endings on the host.")
         #expect(plans.map(\.status) == [refused, refused, .clean])
-        #expect(try await source.revert(plans, choices: [:], in: nil).reverted == ["deleted.txt"])
+        #expect(try await source.revert(plans, choices: [:], inBranch: "main").reverted == ["deleted.txt"])
         #expect(!FileManager.default.fileExists(atPath: copy.appending(path: "deleted.bat").path))
         #expect(try String(contentsOf: copy.appending(path: "rewritten.bat"), encoding: .utf8) == "new\n")
     }

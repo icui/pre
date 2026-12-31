@@ -301,7 +301,7 @@ enum PresentationProbe {
     private static func terminal(_ model: IPadModel) async {
         let record = HostTerminalRecord(hostID: UUID(), hostName: "probe", instance: UUID(),
                                         run: ExecutionRun(worktree: Worktree(workspace: .init(), host: .init()), kind: .terminal),
-                                        path: "/", place: .hostFolder)
+                                        path: "/")
         // Resolve a starting terminal while its sidebar animation still covers the canvas.
         guard let root = model.workspace?.root else { return check("terminal workspace", false) }
         let starting = model.terminals.add(startingOn: record.hostID, hostName: record.hostName,

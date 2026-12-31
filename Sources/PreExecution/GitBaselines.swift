@@ -44,17 +44,9 @@ public enum GitBaselineError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Capturing, rebuilding and verifying a `GitBaseline`, shared by local worktree runs (step 37),
-/// the client side of a host transfer and Pre Server (step 31). Nothing here touches a
+/// Capturing, rebuilding and verifying a `GitBaseline`, shared by the client and Pre Server. Nothing here touches a
 /// checkout's live index, HEAD or branches except the new worktree being built.
 public enum GitBaselines {
-    /// Which untracked (not ignored) files join the working tree.
-    public enum Untracked: Equatable, Sendable {
-        case none
-        case all
-        case paths([String])
-    }
-
     /// A `.pre` folder (the repository's, or a workspace's inside it) and anything in it. Never
     /// offered or added as an untracked file or unsaved edit; the repository's `.pre/` is also
     /// kept as HEAD has it in both trees.
@@ -66,33 +58,21 @@ public enum GitBaselines {
 
     /// Both the staged tree and the working tree from a single copy of the index, sparing a
     /// second index copy and `.pre/` reset when both are needed together.
-    public static func trees(at checkout: String, head: CommitID?, untracked: Untracked,
-                             drafts: [String: Data] = [:], git: GitRunner) async throws -> (index: String, working: String) {
+    public static func trees(at checkout: String, head: CommitID?, git: GitRunner) async throws -> (index: String, working: String) {
         try await withIndexCopy(of: checkout, git: git) { env in
             try await resetPrivate(checkout, head: head, env: env, git: git)
             let index = try await writeTree(checkout, env: env, git: git)
-            let working = try await writeWorkingTree(checkout, head: head, untracked: untracked, drafts: drafts, env: env, git: git)
+            let working = try await writeWorkingTree(checkout, head: head, env: env, git: git)
             return (index, working)
         }
     }
 
-    /// The staged state as a tree, from a copy of the index, with `.pre/` as HEAD has it.
-    /// Refuses while files are unmerged.
-    public static func indexTree(at checkout: String, head: CommitID?, git: GitRunner) async throws -> String {
-        try await withIndexCopy(of: checkout, git: git) { env in
-            try await resetPrivate(checkout, head: head, env: env, git: git)
-            return try await writeTree(checkout, env: env, git: git)
-        }
-    }
-
     /// The working files as a tree, from a copy of the index: tracked files as they are on disk
-    /// (deletions included), the chosen untracked files, then `drafts` (repository-relative path
-    /// to unsaved bytes) on top, with `.pre/` as HEAD has it. The index's stat cache spares
-    /// rehashing unchanged files.
-    public static func workingTree(at checkout: String, head: CommitID?, untracked: Untracked,
-                                   drafts: [String: Data] = [:], git: GitRunner) async throws -> String {
+    /// (deletions included) and untracked files Git doesn't ignore, with `.pre/` as HEAD has it.
+    /// The index's stat cache spares rehashing unchanged files.
+    public static func workingTree(at checkout: String, head: CommitID?, git: GitRunner) async throws -> String {
         try await withIndexCopy(of: checkout, git: git) { env in
-            try await writeWorkingTree(checkout, head: head, untracked: untracked, drafts: drafts, env: env, git: git)
+            try await writeWorkingTree(checkout, head: head, env: env, git: git)
         }
     }
 
@@ -105,66 +85,6 @@ public enum GitBaselines {
         let snapshot = try CommitID(try await git.text(["commit-tree", working, "-p", indexCommit.value, "-m", "Pre snapshot"],
                                                        in: checkout, environment: identity))
         return GitBaseline(snapshot: snapshot, index: indexCommit, head: head, branch: branch)
-    }
-
-    /// Check that `snapshot` has a baseline's shape: one parent (the index commit), which has
-    /// HEAD as its only parent or none.
-    public static func read(_ snapshot: CommitID, in repository: String, git: GitRunner) async throws -> (index: CommitID, head: CommitID?) {
-        let bad = GitBaselineError.refused("\(snapshot.value.prefix(9)) isn’t a Pre baseline.")
-        guard (try? await git.text(["cat-file", "-t", snapshot.value], in: repository)) == "commit" else { throw bad }
-        let parents = try await git.text(["rev-parse", snapshot.value + "^@"], in: repository).split(separator: "\n")
-        guard parents.count == 1 else { throw bad }
-        let index = try CommitID(String(parents[0]))
-        let heads = try await git.text(["rev-parse", index.value + "^@"], in: repository).split(separator: "\n")
-        guard heads.count <= 1 else { throw bad }
-        return (index, try heads.first.map { try CommitID(String($0)) })
-    }
-
-    // MARK: Worktrees
-
-    /// Build a new linked worktree of `repository` at `path` (which must not exist) holding the
-    /// baseline exactly: HEAD detached at the original commit (or unborn on `unbornBranch`),
-    /// the staged state in its index and the working files on disk. Locked against pruning.
-    /// Verifies the result and removes the worktree again if anything differs.
-    public static func checkOut(_ snapshot: CommitID, from repository: String, at path: String,
-                                unbornBranch: String, lockReason: String, git: GitRunner) async throws {
-        let (index, head) = try await read(snapshot, in: repository, git: git)
-        _ = try await git.data(["worktree", "add", "--detach", "--no-checkout", "--lock", "--reason", lockReason,
-                                "--", path, snapshot.value], in: repository)
-        do {
-            if let head {
-                _ = try await git.data(["update-ref", "--no-deref", "HEAD", head.value], in: path)
-            } else {
-                _ = try await git.data(["symbolic-ref", "HEAD", "refs/heads/" + unbornBranch], in: path)
-            }
-            _ = try await git.data(["read-tree", index.value + "^{tree}"], in: path)
-            try await withScratch { scratch in
-                let env = ["GIT_INDEX_FILE": scratch + "/files"]
-                _ = try await git.data(["read-tree", snapshot.value + "^{tree}"], in: path, environment: env)
-                _ = try await git.data(["checkout-index", "--all", "--force"], in: path, environment: env)
-            }
-            // Fill the index's stat cache; it exits 1 while files differ from the index, which they may.
-            _ = try? await git.data(["update-index", "-q", "--refresh"], in: path)
-            try await verify(snapshot, at: path, git: git)
-        } catch {
-            _ = try? await git.data(["worktree", "unlock", "--", path], in: repository)
-            _ = try? await git.data(["worktree", "remove", "--force", "--", path], in: repository)
-            throw error
-        }
-    }
-
-    /// Refuse unless the checkout's HEAD, index and files are exactly the baseline's.
-    public static func verify(_ snapshot: CommitID, at checkout: String, git: GitRunner) async throws {
-        let (index, head) = try await read(snapshot, in: checkout, git: git)
-        let current = try? await git.text(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], in: checkout)
-        guard current == head?.value else { throw GitBaselineError.refused("The copy’s HEAD doesn’t match the baseline.") }
-        guard try await indexTree(at: checkout, head: head, git: git) == git.text(["rev-parse", index.value + "^{tree}"], in: checkout) else {
-            throw GitBaselineError.refused("The copy’s staged changes don’t match the baseline.")
-        }
-        guard try await workingTree(at: checkout, head: head, untracked: .all, git: git)
-                == git.text(["rev-parse", snapshot.value + "^{tree}"], in: checkout) else {
-            throw GitBaselineError.refused("The copy’s files don’t match the baseline.")
-        }
     }
 
     /// Paths that differ between two trees or commits.
@@ -183,31 +103,11 @@ public enum GitBaselines {
         "GIT_AUTHOR_DATE": "@1000000000 +0000", "GIT_COMMITTER_DATE": "@1000000000 +0000"
     ]
 
-    /// Add the files on disk and `drafts` to the index copy in `env`, and write it as a tree.
-    private static func writeWorkingTree(_ checkout: String, head: CommitID?, untracked: Untracked, drafts: [String: Data],
+    /// Add the files on disk to the index copy in `env`, and write it as a tree.
+    private static func writeWorkingTree(_ checkout: String, head: CommitID?,
                                          env: [String: String], git: GitRunner) async throws -> String {
-        switch untracked {
-        case .none:
-            _ = try await git.data(["add", "--update"], in: checkout, environment: env)
-        case .all:
-            // No pathspec: `.` fails in a new repository whose index is still empty.
-            _ = try await git.data(["add", "--all"], in: checkout, environment: env)
-        case .paths(let paths):
-            _ = try await git.data(["add", "--update"], in: checkout, environment: env)
-            let chosen = try paths.filter { !isPrivate($0) }.map { try RelativePath($0).value }
-            if !chosen.isEmpty {
-                let list = Data(chosen.joined(separator: "\0").utf8)
-                _ = try await git.data(["add", "--pathspec-from-file=-", "--pathspec-file-nul"], in: checkout,
-                                       environment: env, stdin: list)
-            }
-        }
-        for (path, data) in drafts.sorted(by: { $0.key < $1.key }) where !isPrivate(path) {
-            let relative = try RelativePath(path).value
-            let blob = try await git.text(["hash-object", "-w", "--stdin", "--path=\(relative)"], in: checkout, stdin: data)
-            let staged = try await git.text(["ls-files", "--stage", "--", relative], in: checkout, environment: env)
-            let mode = staged.hasPrefix("100755") ? "100755" : "100644"
-            _ = try await git.data(["update-index", "--add", "--cacheinfo", "\(mode),\(blob),\(relative)"], in: checkout, environment: env)
-        }
+        // No pathspec: `.` fails in a new repository whose index is still empty.
+        _ = try await git.data(["add", "--all"], in: checkout, environment: env)
         try await resetPrivate(checkout, head: head, env: env, git: git)
         return try await writeTree(checkout, env: env, git: git)
     }

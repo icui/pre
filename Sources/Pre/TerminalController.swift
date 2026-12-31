@@ -682,14 +682,13 @@ final class PreTerminalView: LocalProcessTerminalView {
             }
             if let record = session.host {
                 let remotePath = controller?.remote?.terminal?.directory ?? record.path
-                switch record.place {
-                case .hostFolder:
+                if let branch = record.branch {
+                    menu.addItem(ActionMenuItem("New Terminal on \(record.placeTitle)") {
+                        model.newRemoteTerminal(on: record.hostID, hostName: record.hostName, branch: branch)
+                    })
+                } else {
                     menu.addItem(ActionMenuItem("New Terminal Here") {
                         model.openHostDirectoryTerminal(hostID: record.hostID, directory: remotePath)
-                    })
-                case .syncedFolder, .worktree:
-                    menu.addItem(ActionMenuItem("New Terminal on \(record.placeTitle)") {
-                        model.newRemoteTerminal(on: record.hostID, hostName: record.hostName, worktree: record.worktree)
                     })
                 }
                 menu.addItem(ActionMenuItem("Copy Remote Path") {

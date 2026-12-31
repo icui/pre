@@ -16,6 +16,14 @@ public struct HostBranchPlace: Hashable, Sendable {
     }
 }
 
+extension ChatPlace {
+    /// Its branch's worktree on a host.
+    public var hostBranch: HostBranchPlace? {
+        guard let id = host.hostID, let branch else { return nil }
+        return HostBranchPlace(host: id, branch: branch)
+    }
+}
+
 /// What work on hosts reads from its window, and how it changes the checkout here.
 @MainActor
 public struct HostBranchContext {
@@ -181,6 +189,9 @@ public final class HostBranchSync: ObservableObject {
         public let path: String
         public let branch: String
         public let root: URL
+        /// The commit it's at, and its files that differ from that.
+        public let commit: CommitID?
+        public let hostFiles: [String]
         /// What isn't in it, in words.
         public let notice: String?
     }
@@ -207,10 +218,14 @@ public final class HostBranchSync: ObservableObject {
     /// Disk space all worktrees took when it was last measured.
     @Published var sizes: [Key: Int64] = [:]
     @Published private(set) var committing: Set<HostBranchPlace> = []
+    /// The branch of the chat Changes was opened from. It has its section there even while another one is checked out here.
+    @Published public var shown: HostBranchPlace?
     /// Runs finished on each host while this window watched.
     @Published private(set) var workEnded: [UUID: Int] = [:]
     /// Opens a new chat in a place with this written in it, and sends nothing.
     public var openChat: ((HostBranchPlace, String) -> Void)?
+    /// Everything uncommitted in a worktree was just committed there, and the commit stays.
+    public var onCommit: ((HostBranchPlace) -> Void)?
 
     let hosts: HostsModel
     let git: HostGit
@@ -218,7 +233,7 @@ public final class HostBranchSync: ObservableObject {
     private let projectsURL: URL
     /// One at a time, as each may ask something.
     private var last: Task<Void, Never>?
-    private var lastAnswer = ContinuousClock.now - .seconds(1)
+    var lastAnswer = ContinuousClock.now - .seconds(1)
 
     /// `folder` keeps which host folders were approved, and `projects` the repositories' identities.
     public init(hosts: HostsModel, git: HostGit, folder: URL, projects: URL = HostProjectIDs.defaultURL()) {
@@ -241,6 +256,35 @@ public final class HostBranchSync: ObservableObject {
 
     public func problem(root: URL, host: UUID) -> String? { problems[Key(root: root, host: host)] }
     public func isCommitting(_ branch: String, on host: UUID) -> Bool { committing.contains(HostBranchPlace(host: host, branch: branch)) }
+
+    /// Uncommitted files on all hosts of the branch checked out here, as far as it's known.
+    public func changeCount(for git: Published<GitWorkspace?>.Publisher) -> AnyPublisher<Int, Never> {
+        git.combineLatest($worktrees, hosts.$list)
+            .map { (git: GitWorkspace?, worktrees: [Key: [BranchWorktreeStatus]], list: ExecutionHostList) -> Int in
+                guard let root = git?.root, let branch = git?.checkedOutBranch else { return 0 }
+                return list.hosts.reduce(0) { total, host in
+                    total + (worktrees[Key(root: root, host: host.id)]?.first { $0.branch == branch }?.changedFiles ?? 0)
+                }
+            }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
+    /// Whether `path` here is the same file as in its branch's worktree on a host, so a link to that one can open this one.
+    /// Certain only for what was last read there, so a file a running agent edited has to be ruled out before.
+    public func isSameHere(_ path: String, in place: HostBranchPlace, _ context: HostBranchContext) async -> Bool {
+        let root = context.root
+        guard let status = status(of: place.branch, root: root, host: place.host), status.problem == nil, status.operation == nil, status.stagedOnly == 0,
+              // With edits there, only a new list could tell which files they're in.
+              status.changedFiles == 0,
+              let standing = standing(of: place.branch, root: root, host: place.host), standing.relation == .equal, standing.host == status.head, !context.drafts().contains(path),
+              FileManager.default.fileExists(atPath: root.appending(path: path).path),
+              let here = try? await context.service.status(), here.branch == place.branch, here.oid == standing.local.value,
+              !here.changes.contains(where: { $0.path == path || path.hasPrefix($0.path + "/") }),
+              // No commit has an ignored file, so both could differ.
+              let ignored = try? await git.ignored([path], root) else { return false }
+        return ignored.isEmpty
+    }
 
     /// Other branches with uncommitted edits on `host`.
     func otherEditedBranches(besides branch: String, root: URL, host: UUID) -> [BranchWorktreeStatus] {
@@ -453,7 +497,7 @@ public final class HostBranchSync: ObservableObject {
         return standing
     }
 
-    /// Read what's on `host` again, and compare the branch checked out here. Never asks or moves anything.
+    /// Read what's on `host` again, and compare the branch checked out here and the `shown` one. Never asks or moves anything.
     public func refresh(_ context: HostBranchContext, on host: ExecutionHostProfile) async {
         let key = Key(root: context.root, host: host.id)
         do {
@@ -463,13 +507,23 @@ public final class HostBranchSync: ObservableObject {
             }
             try await connected(context.root, host) { connection in
                 try await list(context.root, host, over: connection)
-                guard let branch = try await context.branch() else { return }
-                // The files here that were in the way may still be.
-                let last = standings[key]?[branch]
-                guard let now = try await compare(branch, context, host, over: connection), let last, !last.blocking.isEmpty, last.host == now.host, last.local == now.local else { return }
-                standings[key]?[branch]?.blocking = last.blocking
+                let branches = [try await context.branch(), shown?.host == host.id ? shown?.branch : nil].compactMap { $0 }
+                for branch in Set(branches) {
+                    // The files here that were in the way may still be.
+                    let last = standings[key]?[branch]
+                    guard let now = try await compare(branch, context, host, over: connection), let last, !last.blocking.isEmpty, last.host == now.host, last.local == now.local else { continue }
+                    standings[key]?[branch]?.blocking = last.blocking
+                }
             }
         } catch { if !Task.isCancelled { problems[key] = error.localizedDescription } }
+    }
+
+    /// The same for every host this project's commits may go to.
+    public func refreshAll(_ context: HostBranchContext) async {
+        let hosts = (try? approvedHosts(root: context.root)) ?? []
+        await withTaskGroup(of: Void.self) { group in
+            for host in hosts { group.addTask { await self.refresh(context, on: host) } }
+        }
     }
 
     /// A task, terminal command or chat turn on `host` finished, so files and commits there may have changed.
@@ -529,25 +583,29 @@ public final class HostBranchSync: ObservableObject {
             let isHere = try await context.branch() == branch
             let edits = isHere ? try await context.service.status().changes : []
 
-            func ready(_ notice: String?) throws -> Ready {
+            func ready(_ notice: String?) async throws -> Ready {
                 guard wanted() else { throw CancellationError() }
                 guard let id = status.worktree else { throw refused("Pre has no record of \(status.path) on \(host.name).") }
+                let files = status.isClean ? [] : try await connection.changes(inBranch: branch).entries.map(\.path)
+                guard wanted() else { throw CancellationError() }
                 keepsConnection = true
-                return Ready(connection: connection, worktree: Worktree(id: id, workspace: project, host: Identity(host.id)), path: status.path, branch: branch, root: root, notice: notice)
+                return Ready(connection: connection, worktree: Worktree(id: id, workspace: project, host: Identity(host.id)), path: status.path, branch: branch, root: root,
+                             commit: status.head, hostFiles: files, notice: notice)
             }
 
             switch HostRunStep(ensured, hasLocalEdits: !edits.isEmpty && !runsCommitted) {
             case .refuse(let problem): throw refused(problem)
 
             case .run:
-                if let operation = status.operation { return try ready("A \(operation) is in progress in “\(branch)” on \(host.name).") }
-                guard !edits.isEmpty else { return try ready(nil) }
-                return try ready("Uncommitted edits on this device aren’t included." + (status.isClean ? "" : " “\(branch)” on \(host.name) has uncommitted edits of its own."))
+                if let operation = status.operation { return try await ready("A \(operation) is in progress in “\(branch)” on \(host.name).") }
+                guard !edits.isEmpty || (isHere && !context.drafts().isEmpty) else { return try await ready(nil) }
+                return try await ready("Uncommitted edits on this device aren’t included." + (status.isClean ? "" : " “\(branch)” on \(host.name) has uncommitted edits of its own."))
 
             case .settleHooks(let additions):
                 let (_, answer) = try await ask(.hookAdditions(additions), branch, host, work, wanted: wanted)
                 activity[host.id] = answer == .undoCommit ? "Undoing the commit…" : "Keeping the commit…"
                 try await connected(root, host) { try await $0.settleHookAdditions(inBranch: branch, commit: additions.commit, undoing: answer == .undoCommit) }
+                if answer == .keepCommit { onCommit?(HostBranchPlace(host: host.id, branch: branch)) }
 
             case .bringCommits:
                 guard let head = status.head else { throw refused("“\(branch)” has no commits on \(host.name).") }
@@ -574,7 +632,7 @@ public final class HostBranchSync: ObservableObject {
             case .askAboutLocalCommits(let hold):
                 let missing = status.head == nil ? [] : try await git.transfers.subjects(local, status.head!, root)
                 let without = missing.count == 1 ? "Your latest commit isn’t included: \(missing[0])" : "Your latest \(missing.count) commits aren’t included."
-                if accepted == [local, status.head] { return try ready(without) }
+                if accepted == [local, status.head] { return try await ready(without) }
                 let changes = hold == .uncommittedEdits ? try await connection.changes(inBranch: branch) : nil
                 let signsHere = await git.transfers.signs(root)
                 let (review, answer) = try await ask(.localCommits(missing, hold: hold, changes: changes), branch, host, work, wanted: wanted) {
@@ -646,9 +704,12 @@ public final class HostBranchSync: ObservableObject {
         guard committing.insert(place).inserted else { throw refused("Another commit is being made there. Try again when it’s done.") }
         defer { committing.remove(place) }
         let author = try await git.identity(root)
-        return try await connected(root, host) {
+        let result = try await connected(root, host) {
             try await $0.commit(branch: branch, revision: revision, message: message, author: author, signingOff: signingOff, skippingHooks: skippingHooks)
         }
+        // With files a hook added, it can still be undone.
+        if result.commit != nil, result.additions == nil { onCommit?(place) }
+        return result
     }
 
     /// Commit what was shown at `revision` with the host's hooks, then see how both sides stand. The branch here moves forward only when
@@ -678,6 +739,7 @@ public final class HostBranchSync: ObservableObject {
         await act(undoing ? "Couldn’t Undo the Commit" : "Couldn’t Keep the Commit", on: host) { [self] in
             try await connected(context.root, host, undoing ? "Undoing the commit…" : "Keeping the commit…") {
                 try await $0.settleHookAdditions(inBranch: branch, commit: additions.commit, undoing: undoing)
+                if !undoing { onCommit?(HostBranchPlace(host: host.id, branch: branch)) }
                 try await list(context.root, host, over: $0)
                 try await compare(branch, bringing: !undoing, context, host, over: $0)
             }

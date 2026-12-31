@@ -1008,7 +1008,7 @@ extension WorkspaceWindowModel {
         let session = chats.session(chatID)
         var attachment = ChatAttachment.runChanges(review, replies: session?.finalReplies(for: review) ?? [])
         if case .remote(_, let host) = session?.place?.host {
-            let folder = session?.place?.worktree.map { "the worktree “\($0.branch)”" } ?? "the workspace’s synced copy"
+            let folder = session?.place?.branch.map { "the branch “\($0)”" } ?? "this project"
             attachment.text = "These changes were made in \(folder) on “\(host)”. The files on this Mac may not include them, so rely on the diffs below.\n\n" + attachment.text
         }
         return attachment
@@ -1738,7 +1738,7 @@ struct ChatView: View {
             }
         }
         if session.isRunning, session.place?.host.hostID != nil {
-            HostChatStatus(window: window, sync: window.hostSync, session: session)
+            HostChatStatus(window: window, sync: window.hostBranches, session: session)
         } else if session.isRunning, session.streamingMessageID == nil {
             ChatWorkingLabel(text: "Working…")
         }
@@ -1779,7 +1779,7 @@ struct ChatView: View {
                 Text(prompt).foregroundStyle(.paneSecondary)
             } else if case .remote(_, let host) = window.chatPlace(session).host {
                 if window.chatPlaceProblem(session) == nil {
-                    Text(ChatPlace.explanation(host: host, worktree: window.chatPlace(session).worktree))
+                    Text(ChatPlace.explanation(host: host, branch: window.chatPlace(session).branch))
                         .foregroundStyle(.paneSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1834,7 +1834,7 @@ struct ChatView: View {
                 HStack(spacing: 8) {
                     Label("\(session.provider.displayName) can’t sign in on \(host)", systemImage: "person.crop.circle.badge.exclamationmark")
                     Spacer()
-                    Button("Open Terminal") { window.newRemoteTerminal(on: hostID, hostName: host, worktree: session.place?.worktree) }
+                    Button("Open Terminal") { window.newRemoteTerminal(on: hostID, hostName: host, branch: session.place?.branch) }
                         .help("Opens a terminal on \(host). Follow the steps above there, then send your message again.")
                 }
                 .font(.callout)
@@ -2117,7 +2117,7 @@ private struct RunReviewCard: View {
     @ObservedObject var window: WorkspaceWindowModel
     @StateObject private var state = CardState()
 
-    /// The host whose synced copy the run changed, or nil for the files here.
+    /// The host whose files the run changed, or nil for the files here.
     private var hostName: String? {
         if case .remote(_, let name) = window.chats.session(chatID)?.place?.host { return name }
         return nil
@@ -2126,8 +2126,8 @@ private struct RunReviewCard: View {
     /// A reply is running there, so its files can't be reverted yet.
     private var isHostBusy: Bool { hostName != nil && window.chats.session(chatID)?.isRunning == true }
 
-    /// The worktree on it, with its own section in Changes.
-    private var worktree: ChosenWorktree? { window.chats.session(chatID)?.place?.worktree }
+    /// The branch it runs on there.
+    private var branch: String? { window.chats.session(chatID)?.place?.branch }
 
     private final class CardState: ObservableObject {
         @Published var revert: RunRevertRequest?
@@ -2163,7 +2163,7 @@ private struct RunReviewCard: View {
                 fileRow(change)
             }
             if review.changesUnavailable {
-                Text(hostName.map { RunReview.unavailable(on: $0, worktree: worktree) }
+                Text(hostName.map { RunReview.unavailable(on: $0, branch: branch) }
                      ?? "Pre couldn’t compare the workspace after this turn. Check your files for edits.")
                     .font(.caption).foregroundStyle(.paneSecondary)
             } else if review.isTruncated {
@@ -2215,12 +2215,8 @@ private struct RunReviewCard: View {
                     .help("Merge the previous run’s changes into this card, so both runs are reviewed, reverted and committed together")
                 }
                 if let place = window.chats.session(chatID)?.place, place.host.hostID != nil {
-                    if let repo = window.git {
-                        chatChangesButton(for: place) {
-                            window.remoteChangesState.prepareForChat(place)
-                            window.openLink(repo.changes(remoteCount: window.remoteChangeCount))
-                        }
-                        .fixedSize()
+                    if window.git != nil {
+                        chatChangesButton(for: place) { window.showWorkingChanges(of: place) }.fixedSize()
                     }
                 }
                 if !open.isEmpty {

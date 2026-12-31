@@ -52,16 +52,11 @@ extension WorkspaceWindowModel {
 
     /// A Git write the user asked for, through the Git service. Refreshes status when done and
     /// shows Git's message, or the limitation that refused the write, when it fails. `handle`
-    /// may take over an error (returning true), such as offering a forced retry. A write that
-    /// `movesBranch` is refused while a remote commit is being made.
+    /// may take over an error (returning true), such as offering a forced retry.
     @discardableResult
-    func runGitWrite<T>(movesBranch: Bool = false, refreshStatus: Bool = true, handle: (GitServiceError) -> Bool = { _ in false },
+    func runGitWrite<T>(refreshStatus: Bool = true, handle: (GitServiceError) -> Bool = { _ in false },
                         _ body: (any GitService) async throws -> T) async -> T? {
         guard let root = git?.root else { return nil }
-        if movesBranch, isCommittingRemoteChanges {
-            gitActionError = GitServiceError.committingRemoteChanges.message
-            return nil
-        }
         return await performGitWrite(hostGit(at: root), refreshStatus: refreshStatus, handle: handle, body)
     }
 
@@ -92,26 +87,6 @@ extension WorkspaceWindowModel {
     var autoGenerateCommitMessageEnabled: Bool {
         settings.bool(for: .intelligenceEnabled)
             && settings.bool(for: .intelligenceAutoGenerateCommitMessage)
-    }
-
-    func isHostBusy(_ hostID: UUID) -> Bool {
-        chats.sessions.contains { $0.isRunning && $0.place?.host.hostID == hostID && $0.place?.worktree == nil }
-            || remoteTasks.contains { id, remote in
-                remote.record.hostID == hostID && remote.record.worktree == nil && taskRuns.run(id)?.isRunning == true
-            }
-    }
-
-    func scheduleRemotePrefetch() {
-        guard let root = git?.root else { return }
-        remoteChangesState.scheduleBackgroundPrefetch(
-            sync: hostSync,
-            root: root,
-            chosenHost: runDestinationPreference.host.hostID,
-            drafts: { [weak self] in self?.unsavedDrafts(in: root) ?? [:] },
-            policy: settings.remotePrefetchPolicy,
-            isHostBusy: { [weak self] hostID in self?.isHostBusy(hostID) ?? false },
-            onReady: { [weak self] in self?.draftHostCommitMessage() }
-        )
     }
 
     func commitSuggestionContextKey(for git: GitWorkspace, options: CommitOptions) -> CommitSuggestionContextKey {
@@ -347,14 +322,6 @@ extension WorkspaceWindowModel {
         }
     }
 
-    func shouldCheckOut(_ name: String) async -> Bool {
-        guard let root = git?.root, name != git?.status.branch else { return false }
-        let local = await hostSync.shouldCheckOut(name, root: root) {
-            if git?.root == root { chooseRunHost($0, worktree: $1) }
-        }
-        return local && git?.root == root
-    }
-
     /// Commits as the commit box's plan says; the field clears only on success, so a failed
     /// commit (a hook, missing identity) keeps the message.
     func commit(thenPush: Bool = false) {
@@ -380,20 +347,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// A commit made on a host is on the branch here.
-    func noteHostCommit(_ made: MadeCommit, on host: UUID) {
-        gitActionError = nil
-        remoteChangesState.noteCommitted(made.message, on: host)
-        lastCommit = made
-        refreshGit(immediate: true)
-        guard let root = git?.root else { return }
-        Task { await markCommittedChatReviews(in: root, amendedFrom: nil) }
-    }
-
     /// Marks unreviewed agent runs as reviewed when their non-reverted files were included in
-    /// the commit just made and have no remaining uncommitted changes (or unretrieved changes on
-    /// their host).
-    private func markCommittedChatReviews(
+    /// the commit just made and have no remaining uncommitted changes.
+    func markCommittedChatReviews(
         in root: URL,
         amendedFrom: String?
     ) async {
@@ -429,11 +385,7 @@ extension WorkspaceWindowModel {
         if updated.markReviewedForCommit(
             committedPaths: committedPaths,
             dirtyPaths: dirtyPaths,
-            normalize: { canonical(resolvedMain, $0) },
-            normalizeHostPath: { canonical(resolvedRoot, $0) },
-            isPendingOnHost: { [hostSync] hostID, path, editedAt in
-                hostSync.isPendingOnHost(hostID, path: path, editedAt: editedAt, in: root)
-            }
+            normalize: { canonical(resolvedMain, $0) }
         ) > 0 {
             chats = updated
         }
@@ -441,11 +393,11 @@ extension WorkspaceWindowModel {
 
     /// Runs one remote operation at a time, showing `title` while it runs.
     @discardableResult
-    func runRemote(_ title: String, movesBranch: Bool = false, handle: (GitServiceError) -> Bool = { _ in false },
+    func runRemote(_ title: String, handle: (GitServiceError) -> Bool = { _ in false },
                    _ body: (any GitService) async throws -> Void) async -> Bool {
         remoteAction = title
         defer { remoteAction = nil }
-        return await runGitWrite(movesBranch: movesBranch, handle: handle, body) != nil
+        return await runGitWrite(handle: handle, body) != nil
     }
 
     func fetch() {
@@ -457,7 +409,7 @@ extension WorkspaceWindowModel {
     /// A conflict leaves Git mid-merge or mid-rebase, which the Changes view shows.
     func pull() {
         guard remoteAction == nil else { return }
-        Task { await runRemote("Pulling…", movesBranch: true) { try await $0.pull() } }
+        Task { await runRemote("Pulling…") { try await $0.pull() } }
     }
 
     func push() {
@@ -535,7 +487,7 @@ extension WorkspaceWindowModel {
     func undoLastCommit() {
         guard let made = lastCommit, git?.status.oid == made.hash, git?.operation == nil else { return }
         Task {
-            guard await runGitWrite(movesBranch: true, { try await $0.undoCommit(previous: made.previous) }) != nil else { return }
+            guard await runGitWrite({ try await $0.undoCommit(previous: made.previous) }) != nil else { return }
             if !made.amended && GitCommit.isBlank(commitMessage) { commitMessage = made.message }
             lastCommit = nil
         }
@@ -546,7 +498,7 @@ extension WorkspaceWindowModel {
     func undoHeadCommit(_ hash: String) {
         guard let git, git.status.oid == hash, git.operation == nil else { return }
         Task {
-            guard let detail = await runGitWrite(movesBranch: true, { service -> GitCommitDetail in
+            guard let detail = await runGitWrite({ service -> GitCommitDetail in
                 let detail = try await service.commitDetail(hash)
                 try await service.undoCommit(previous: detail.parents.first)
                 return detail
@@ -587,19 +539,24 @@ extension WorkspaceWindowModel {
 
     func switchBranch(_ name: String) {
         guard name != git?.status.branch else { return }
-        Task { await runGitWrite(movesBranch: true) { try await $0.switchBranch(name) } }
+        Task { await runGitWrite { try await $0.switchBranch(name) } }
     }
 
-    /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows.
+    /// Merges `name` into the current branch. Conflicts leave Git mid-merge, which Changes shows, or can be
+    /// resolved first in the branch's worktree on a host.
     func mergeBranch(_ name: String) {
         guard name != git?.status.branch, git?.operation == nil else { return }
-        Task { await runGitWrite(movesBranch: true) { try await $0.merge(name) } }
+        gitActionError = nil
+        Task {
+            guard let context = try? await hostBranchContext() else { return }
+            await hostBranches.merge(name, preferring: runDestinationPreference.host.hostID, context)
+        }
     }
 
     /// Cherry-picks a commit or branch tip onto the current branch.
     func cherryPick(_ ref: String) {
         guard git?.operation == nil else { return }
-        Task { await runGitWrite(movesBranch: true) { try await $0.cherryPick(ref) } }
+        Task { await runGitWrite { try await $0.cherryPick(ref) } }
     }
 
     /// Prompts for a commit SHA or branch name to cherry-pick onto the current branch.
@@ -630,13 +587,17 @@ extension WorkspaceWindowModel {
             Task {
                 guard let self else { return }
                 var unmerged = false
-                await self.runGitWrite(handle: { error in
+                let deleted: Void? = await self.runGitWrite(handle: { error in
                     if case .unmerged = error { unmerged = true }
                     return unmerged
                 }) { try await $0.deleteBranch(name, force: false) }
+                if deleted != nil { await self.offerHostDeletion(ofDeleted: name) }
                 guard unmerged else { return }
                 self.confirmDestructive(GitPrompts.deleteBranch(name, unmerged: true)) { [weak self] in
-                    Task { await self?.runGitWrite { try await $0.deleteBranch(name, force: true) } }
+                    Task {
+                        guard let self, await self.runGitWrite({ try await $0.deleteBranch(name, force: true) }) != nil else { return }
+                        await self.offerHostDeletion(ofDeleted: name)
+                    }
                 }
             }
         }
@@ -658,7 +619,7 @@ extension WorkspaceWindowModel {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let name = field.stringValue
-                Task { await self.runGitWrite(movesBranch: true) { try await $0.createBranch(name) } }
+                Task { await self.runGitWrite { try await $0.createBranch(name) } }
             }
         }
         if let window { alert.beginSheetModal(for: window, completionHandler: handle) } else { handle(alert.runModal()) }
@@ -670,7 +631,7 @@ extension WorkspaceWindowModel {
         guard let git, git.operation == nil, hash != git.status.oid else { return }
         let run: @MainActor () -> Void = { [weak self] in
             Task {
-                guard let self, await self.runGitWrite(movesBranch: true, { try await $0.revertTo(hash) }) != nil else { return }
+                guard let self, await self.runGitWrite({ try await $0.revertTo(hash) }) != nil else { return }
                 if GitCommit.isBlank(self.commitMessage) {
                     self.commitMessage = GitCommit.revertToMessage(hash: hash, subject: subject)
                 }
@@ -723,7 +684,7 @@ extension WorkspaceWindowModel {
                     // A refused name is explained in the New Worktree form; Git's own errors show in Changes.
                     if state.validationError != nil { self.openFromView(git.worktreesEntry) }
                 } else {
-                    Task { await self.runGitWrite(movesBranch: true) { try await $0.createBranch(name, at: hash) } }
+                    Task { await self.runGitWrite { try await $0.createBranch(name, at: hash) } }
                 }
             }
         }
@@ -734,10 +695,8 @@ extension WorkspaceWindowModel {
     /// content and untracked files move to the Trash.
     func discard(_ changes: [GitChange]) {
         guard let git, git.canTrashUntracked || GitDiscard.untracked(changes).isEmpty,
-              GitDiscard.prompt(for: changes) != nil else { return }
+              let prompt = GitDiscard.prompt(for: changes) else { return }
         let root = git.root
-        let reach = discardReach(of: changes.map(\.path), untracked: GitDiscard.untracked(changes), root: root)
-        guard let prompt = reach.prompt(for: changes) else { return }
         confirmDestructive(prompt) { [weak self] in
             guard let self else { return }
             Task {
@@ -749,25 +708,14 @@ extension WorkspaceWindowModel {
                 }
                 if !failures.isEmpty { self.gitActionError = failures.joined(separator: "\n") }
                 self.refreshGit()
-                reach.sync(self.hostSync, root: root)
             }
         }
     }
 
-    private func discardReach(of paths: [String], untracked: [String] = [], root: URL) -> RemoteChangesState.DiscardReach {
-        remoteChangesState.discardReach(of: paths, untracked: untracked, root: root,
-                                        chosenHost: runDestinationPreference.host.hostID, sync: hostSync)
-    }
-
     /// Asks, then reverses one unstaged hunk in the file on disk.
     func discardHunk(_ patch: Data, file: String) {
-        guard let root = git?.root else { return }
-        let reach = discardReach(of: [file], root: root)
-        confirmDestructive(reach.hunkPrompt(file: file)) { [weak self] in
-            Task {
-                guard let self, await self.runGitWrite({ try await $0.discardHunk(patch) }) != nil else { return }
-                reach.sync(self.hostSync, root: root)
-            }
+        confirmDestructive(GitDiscard.hunkPrompt(file: file)) { [weak self] in
+            Task { await self?.runGitWrite { try await $0.discardHunk(patch) } }
         }
     }
 
@@ -1457,7 +1405,7 @@ struct GitContent: View {
             if entry.kind == .changes {
                 changesLayout(repo)
             } else if entry.detail == SmartEntry.branchDiffDetail {
-                BranchFileDiffView(entry: entry, model: model, state: model.branchChangesState.state(for: SmartEntry.branchDiffWorktree(entry.id)))
+                BranchFileDiffView(entry: entry, model: model, state: model.branchChangesState)
             } else if showsConflictResolver, entry.detail == "Conflicts",
                       let change = repo.status.changes.first(where: { $0.path == entry.title && $0.conflicted }) {
                 GitConflictView(model: model, change: change, buffer: model.buffer(for: repo.root.appendingPathComponent(change.path)),
@@ -1584,19 +1532,18 @@ struct GitContent: View {
         Divider()
         if hash == model.git?.status.oid {
             Button("Undo Commit") { model.undoHeadCommit(hash) }
-                .disabled(model.git?.operation != nil || model.isCommittingRemoteChanges)
+                .disabled(model.git?.operation != nil)
             Button("Amend…") { model.amendLastCommit() }
-                .disabled(model.git?.operation != nil || model.isCommittingRemoteChanges)
+                .disabled(model.git?.operation != nil)
         }
         Button("Revert to This Commit") { model.revertToCommit(hash, subject: entry.title) }
-            .disabled(hash == model.git?.status.oid || model.git?.operation != nil || model.isCommittingRemoteChanges)
+            .disabled(hash == model.git?.status.oid || model.git?.operation != nil)
         Button("New Branch from Commit…") { model.newBranchFromCommit(hash) }
-            .disabled(model.isCommittingRemoteChanges)
     }
 
     private func workingChanges(_ repo: GitWorkspace) -> some View {
-        HostWorkingChanges(sync: model.hostSync, context: model.remoteChangesContext(repo)) { remoteChanges, remoteSection in
-            GitWorkingChangesList(model: model, repo: repo, remoteChanges: remoteChanges, showsLocalHeader: remoteSection?.isExpected == true) {
+        MacHostChanges(window: model, repo: repo) { showsLocalHeader, hostChanges in
+            GitWorkingChangesList(model: model, repo: repo, showsLocalHeader: showsLocalHeader) {
                 GitHubPullRequestRow(model: model, repo: repo)
             } banner: {
                 if let mainCheckout = repo.mainCheckout {
@@ -1616,15 +1563,15 @@ struct GitContent: View {
                     }
                 }
             } remoteSection: {
-                remoteSection
+                hostChanges
             } rowMenu: { diff, change, group in
-                changeRowMenu(repo, diff: diff, change: change, group: group, isBusy: remoteChanges?.isBusy == true)
+                changeRowMenu(repo, diff: diff, change: change, group: group)
             }
         }
     }
 
     @ViewBuilder
-    private func changeRowMenu(_ repo: GitWorkspace, diff: SmartEntry, change: GitChange?, group: String, isBusy: Bool) -> some View {
+    private func changeRowMenu(_ repo: GitWorkspace, diff: SmartEntry, change: GitChange?, group: String) -> some View {
         Button("Open") { model.openChanges(diff, of: change, group: group, placement: .automatic) }
         Button("Open in Pane") { model.openChanges(diff, of: change, group: group, placement: .pane) }
         Button("Open to the Right") { model.openChanges(diff, of: change, group: group, placement: .split(.right)) }
@@ -1633,7 +1580,6 @@ struct GitContent: View {
             GitFileCommandMenuItems(group: group, canTrashUntracked: repo.canTrashUntracked) { command in
                 model.run(command, path: change.path, group: group)
             }
-            .disabled(isBusy)
             Divider()
         }
         AddToChatAction(window: model, title: "Add to Context") { await model.sidebarChatContext(diff) }

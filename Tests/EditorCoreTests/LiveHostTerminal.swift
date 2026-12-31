@@ -44,20 +44,17 @@ struct LiveHostTerminal {
         func log(_ text: String) { print("[TERMINAL] \(alias): \(text)") }
 
         let repo = scratch.appending(path: scratch.lastPathComponent)
-        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: false)
-        try await GitTransfer.initialize(repo)
-        try Data("one\n".utf8).write(to: repo.appending(path: "file.txt"))
-        let baseline = try await GitTransfer.capture(try await GitTransfer.preview(workspace: repo), untracked: ["file.txt"], drafts: [:])
+        try await TestRepository.make(at: repo, ["file.txt": "one\n"])
 
         let workspace = Identity<Workspace>()
         let open = { try await HostConnection.open(destination, artifacts: artifacts, workspace: workspace) }
         let connection = try await open()
         let platform = try #require(connection.artifact?.platform)
         let release = try #require(connection.artifact?.release)
-        let project = try await connection.send(baseline, folder: "~/" + repo.lastPathComponent, root: repo).project
-        let cleanup = "pkill -f '[v]ersions/\(release)/pre-server serve'; sleep 0.5; " + project.cleanup
+        let root = repo.lastPathComponent
+        let cleanup = "pkill -f '[v]ersions/\(release)/pre-server serve'; sleep 0.5; rm -rf \"$HOME/\(root)\" ~/.pre/projects/\(workspace.value.uuidString.lowercased())"
         do {
-            let folder = try await connection.syncFolder(host: UUID(), to: baseline)
+            let folder = try await connection.worktree(for: repo, in: workspace, root: root)
             let tree = folder.worktree, path = folder.path
             var task: ExecutionRun?
             if connection.info?.capabilities.contains(.task) == true {
@@ -67,7 +64,7 @@ struct LiveHostTerminal {
                 task = info.run
             }
             let profile = ExecutionHostProfile(name: alias, address: .alias(alias))
-            let record = try await RemoteTerminal.start(in: tree, path: path, place: .syncedFolder, host: profile, over: connection, columns: 100, rows: 31)
+            let record = try await RemoteTerminal.start(in: tree, path: path, branch: "main", host: profile, over: connection, columns: 100, rows: 31)
             let shell = RemoteTerminal(record, initial: connection, open: open)
             var text = ""
             shell.onOutput = { data, _ in text += String(decoding: data, as: UTF8.self) }
@@ -130,7 +127,7 @@ struct LiveHostTerminal {
             defer { after.close() }
             let kept = await remote("cat '\(path)/file.txt'")
             #expect(kept == "one\ntwo\n")
-            let status = try #require(try await after.worktrees().first)
+            let status = try #require(try await after.branchWorktrees().first)
             #expect((status.changedFiles ?? 0) >= 1)
             if let task {
                 guard case .runs(let runs) = try await after.call(.runs) else { throw CancellationError() }
@@ -138,7 +135,7 @@ struct LiveHostTerminal {
                 _ = try await after.call(.stop(run: task.id))
                 log("task beside it still running")
             }
-            log("edits kept: \(status.summary)")
+            log("edits kept: \(status.changedFiles ?? 0) files")
             _ = await remote(cleanup)
         } catch {
             _ = await remote(cleanup)

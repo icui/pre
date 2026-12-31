@@ -280,31 +280,33 @@ public struct PinnedChatContext: Identifiable, Equatable, Codable, Sendable {
 /// new chats.
 public struct ChatPlace: Codable, Equatable, Sendable {
     public var host: TaskHost
-    /// The folder there: the synced folder's path on a host. Nil on this Mac for the workspace's own
+    /// The folder there: the branch's worktree on a host. Nil on this Mac for the workspace's own
     /// folder, so moving the workspace doesn't strand its chats.
     public var folder: String?
-    /// The worktree on the host, or nil for the synced copy.
-    public var worktree: ChosenWorktree?
+    /// The branch whose worktree on the host it works in. Nil on this Mac.
+    public var branch: String?
+    /// Opened for this branch, so it stays here even before anything was sent.
+    public var isFixed: Bool
 
-    public init(host: TaskHost, folder: String? = nil, worktree: ChosenWorktree? = nil) {
+    public init(host: TaskHost, folder: String? = nil, branch: String? = nil, isFixed: Bool = false) {
         self.host = host
         self.folder = folder
-        self.worktree = worktree
+        self.branch = branch
+        self.isFixed = isFixed
     }
 
-    /// "nuc", or "nuc · quiet-harbor" in a worktree.
-    public var title: String { RunDestinationPreference(host: host, worktree: worktree).title }
+    /// "nuc · quiet-harbor", or "This Mac".
+    public var title: String { branch.map { "\(host.displayName) · \($0)" } ?? host.displayName }
 
     /// What a chat on `host` works with, before its first message.
-    public static func explanation(host: String, worktree: ChosenWorktree?) -> String {
-        "It uses the CLI and account set up on \(host). " + (worktree.map { "It works on the branch \($0.branch) there, and your files here aren’t sent." }
-            ?? "Your saved files are sent before each message.")
+    public static func explanation(host: String, branch: String?) -> String {
+        "It uses the CLI and account set up on \(host), and stays on \(branch.map { "the branch \($0)" } ?? "the branch checked out here"). Your new commits are sent before each message."
     }
 
     /// Whether both work on the same files, so only one of them edits at a time. A host has one
-    /// synced folder per workspace, and its worktrees are apart from it.
+    /// worktree per branch.
     public func sharesFiles(with other: ChatPlace) -> Bool {
-        if let id = host.hostID { return id == other.host.hostID && worktree?.id == other.worktree?.id }
+        if let id = host.hostID { return id == other.host.hostID && branch == other.branch }
         return other.host == .thisMac && folder == other.folder
     }
 }
@@ -589,10 +591,6 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     /// When an agent on a host last changed `path`, whether it reported the edit or a turn's card found it.
-    public func hostChangeDate(of path: String) -> Date? {
-        let found = reviews.filter { $0.changes.contains { $0.path == path } }.compactMap(\.hostTurnEnded).max()
-        return [hostEdits[path], found.map { Date(timeIntervalSince1970: $0) }].compactMap { $0 }.max()
-    }
 
     /// Marks one run's changes reviewed, or every run's when `id` is nil. The review badge
     /// clears once none is left.
@@ -604,38 +602,25 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
     }
 
     /// Marks any unreviewed run whose non-reverted files were included in a user commit and have
-    /// no remaining uncommitted changes (or unretrieved changes on its host). Returns true if at
-    /// least one run changed state.
+    /// no remaining uncommitted changes. Returns true if at least one run changed state.
     @discardableResult
     public mutating func markReviewedForCommit(
         committedPaths: Set<String>,
         dirtyPaths: Set<String>,
-        normalize: (String) -> String = { $0 },
-        normalizeHostPath: ((String) -> String)? = nil,
-        isPendingOnHost: (UUID, String, Date?) -> Bool = { _, _, _ in true }
+        normalize: (String) -> String = { $0 }
     ) -> Bool {
-        // A worktree's changes aren't in a commit made here.
-        guard !committedPaths.isEmpty, place?.worktree == nil else { return false }
-        let hostID = place?.host.hostID
+        // A host's changes aren't in a commit made here.
+        guard !committedPaths.isEmpty, place?.host.hostID == nil else { return false }
         var changed = false
         for index in reviews.indices where !reviews[index].isReviewed {
             let review = reviews[index]
-            // Unnamed binary/large/private files on a host weren't retrieved for this commit.
-            if hostID != nil, review.skipped != nil { continue }
             let activeRaw = review.changes
                 .filter { !review.revertedPaths.contains($0.path) }
                 .map(\.path)
             guard !activeRaw.isEmpty else { continue }
-            let active = activeRaw.map { path in
-                if hostID != nil, let normalizeHostPath { return normalizeHostPath(path) }
-                return normalize(path)
-            }
+            let active = activeRaw.map(normalize)
             guard active.contains(where: committedPaths.contains),
                   active.allSatisfy({ !dirtyPaths.contains($0) }) else { continue }
-            if let hostID {
-                let editedAt = review.hostTurnEnded.map { Date(timeIntervalSince1970: $0) }
-                guard activeRaw.allSatisfy({ !isPendingOnHost(hostID, $0, editedAt) }) else { continue }
-            }
             reviews[index].isReviewed = true
             changed = true
         }
@@ -717,10 +702,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         accountBinding = nil
     }
 
-    /// Nothing was sent, so the chat follows Run On again. One in a worktree stays: sent again, a prompt
-    /// about that branch must not edit another folder.
+    /// Nothing was sent, so the chat follows Run On again, unless it was opened for a branch: sent again, a prompt
+    /// about that branch must not edit another one.
     public mutating func releasePlace() {
-        if place?.worktree == nil { place = nil }
+        if place?.isFixed != true { place = nil }
     }
 
     /// Adds a message the running turn took mid-reply (steering). The reply continues in a new
@@ -869,23 +854,26 @@ public struct ChatSessions: Equatable, Sendable {
     public mutating func markReviewedForCommit(
         committedPaths: Set<String>,
         dirtyPaths: Set<String>,
-        normalize: (String) -> String = { $0 },
-        normalizeHostPath: ((String) -> String)? = nil,
-        isPendingOnHost: (UUID, String, Date?) -> Bool = { _, _, _ in true }
+        normalize: (String) -> String = { $0 }
     ) -> Int {
         var count = 0
         for index in sessions.indices {
             if sessions[index].markReviewedForCommit(
                 committedPaths: committedPaths,
                 dirtyPaths: dirtyPaths,
-                normalize: normalize,
-                normalizeHostPath: normalizeHostPath,
-                isPendingOnHost: isPendingOnHost
+                normalize: normalize
             ) {
                 count += 1
             }
         }
         return count
+    }
+
+    /// Everything uncommitted in a branch's worktree on a host was committed there, so the runs of idle chats in it count as reviewed.
+    public mutating func markReviewed(committedIn branch: String, on host: UUID) {
+        for index in sessions.indices where sessions[index].place?.host.hostID == host && sessions[index].place?.branch == branch && !sessions[index].run.isRunning {
+            if sessions[index].reviews.contains(where: { !$0.isReviewed }) { sessions[index].markReviewed() }
+        }
     }
 
     /// Finishing an active chat makes it a past chat; its transcript stays readable.

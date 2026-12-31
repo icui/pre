@@ -1,4 +1,5 @@
 import Darwin
+import EditorCore
 import Foundation
 import PreExecution
 @testable import PreServer
@@ -234,39 +235,23 @@ extension PreServerTests {
         return output.stdoutText
     }
 
-    /// A one-commit repository in `scratch`, sent as a baseline (as project `name`) and rebuilt
-    /// in the synced folder. Returns the worktree and its path on the host.
+    /// A one-commit repository in `scratch`, sent and checked out in its branch's worktree. Returns the worktree and its path on the host.
     @discardableResult
-    private func prepared(_ client: Client, workspace: Identity<Workspace>, scratch: String,
-                          name: String = "src") async throws -> Worktree {
-        try await preparedAt(client, workspace: workspace, scratch: scratch, name: name).0
+    private func prepared(_ client: Client, workspace: Identity<Workspace>, scratch: String) async throws -> Worktree {
+        try await preparedAt(client, workspace: workspace, scratch: scratch).0
     }
 
-    private func preparedAt(_ client: Client, workspace: Identity<Workspace>, scratch: String,
-                            name: String = "src") async throws -> (Worktree, String) {
-        let repo = scratch + "/src-" + UUID().uuidString.prefix(6)
-        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: false)
-        try await git("init", "--quiet", "--initial-branch=main", in: repo)
-        try Data("one\n".utf8).write(to: URL(fileURLWithPath: repo + "/file.txt"))
-        try await git("add", "file.txt", in: repo)
-        try await git("commit", "--quiet", "-m", "one", in: repo)
-        let runner = GitProcess.runner(home: scratch)
-        let head = try CommitID(try await git("rev-parse", "HEAD", in: repo))
-        let baseline = try await GitBaselines.commit(
-            index: try await GitBaselines.indexTree(at: repo, head: head, git: runner),
-            working: try await GitBaselines.workingTree(at: repo, head: head, untracked: .none, git: runner),
-            head: head, branch: "main", in: repo, git: runner)
-        try await git("update-ref", GitBaseline.snapshotRef(baseline.snapshot), baseline.snapshot.value, in: repo)
-        try await git("bundle", "create", "--quiet", "b.bundle", GitBaseline.snapshotRef(baseline.snapshot), in: repo)
-        let bundle = try Data(contentsOf: URL(fileURLWithPath: repo + "/b.bundle"))
-        let transfer = UUID()
+    private func preparedAt(_ client: Client, workspace: Identity<Workspace>, scratch: String) async throws -> (Worktree, String) {
+        let repo = URL(fileURLWithPath: scratch + "/src-" + UUID().uuidString.prefix(6))
+        try await TestRepository.make(at: repo, ["file.txt": "one\n"])
+        let head = try CommitID(try await TestRepository.git("rev-parse", "HEAD", in: repo))
+        let bundle = try #require(try await GitTransfer.bundle(commit: head, excluding: [], root: repo)), transfer = UUID()
         #expect(try await client.call(.upload(transfer: transfer, chunk: bundle)) == .ok)
-        let imported = try await client.call(.importSnapshot(transfer: transfer, baseline: baseline, size: bundle.count, folder: "~/synced/" + name))
+        let imported = try await client.call(.importCommit(transfer: transfer, commit: head, size: bundle.count))
         guard case .project? = imported else { throw ServerFailure.git(message: "import failed: \(String(describing: imported))") }
-        guard case .syncedFolder(let folder?)? = try await client.call(.syncFolder(host: .init(), snapshot: baseline.snapshot, branch: baseline.branch, replacing: .init())) else {
-            throw ServerFailure.git(message: "sync failed")
-        }
-        return (folder.worktree, folder.path)
+        guard case .ensuredBranchWorktree(let made)? = try await client.call(.ensureBranchWorktree(branch: "main", commit: head, root: "~/work", project: "src")),
+              let id = made.status.worktree else { throw ServerFailure.git(message: "no worktree") }
+        return (Worktree(id: id, workspace: workspace, host: .init()), made.status.path)
     }
 
     /// Runs start only in a folder the owner made, and leave a result the
@@ -283,17 +268,15 @@ extension PreServerTests {
 
         #expect(try await first.call(.start(worktree: Worktree(workspace: workspace, host: .init()), task: RemoteTaskSpec(argv: ["/bin/pwd"])))
                 == .failure(reason: .notPrepared))
-        let fake = CommitID.zero("a")
-        #expect(try await first.call(.importSnapshot(transfer: UUID(), baseline: GitBaseline(snapshot: fake, index: fake, head: nil, branch: nil),
-                                                     size: 0, folder: "~/synced/src"))
+        #expect(try await first.call(.importCommit(transfer: UUID(), commit: .zero("a"), size: 0))
                 == .failure(reason: .invalidRequest(message: "unknown transfer")))
-        #expect(!FileManager.default.fileExists(atPath: home + "/synced"))
+        #expect(!FileManager.default.fileExists(atPath: home + "/work"))
         let (tree, checkout) = try await preparedAt(first, workspace: workspace, scratch: home)
         // The store resolves the home (/var → /private/var) before making the checkout.
         let resolved = try #require(realpath(home, nil))
         let canonicalHome = String(cString: resolved)
         free(resolved)
-        #expect(checkout == canonicalHome + "/synced/src")
+        #expect(checkout == canonicalHome + "/work/src-worktrees/main")
         guard case .run(let started)? = try await first.call(.start(worktree: tree, task: RemoteTaskSpec(argv: [
             "/bin/sh", "-c", "pwd; sleep 0.5; echo two >> file.txt; echo new > added.txt"]))) else {
             Issue.record("start failed"); return
@@ -326,7 +309,7 @@ extension PreServerTests {
         let replay = await again.readUntilFinished(started.run.id)
         // `pwd` may spell the folder /var/… rather than /private/var/….
         guard case .output(.stdout, let printed)? = replay.first else { Issue.record("no output"); return }
-        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/synced/src\n"))
+        #expect(String(decoding: printed, as: UTF8.self).hasSuffix("/work/src-worktrees/main\n"))
         guard case .ready(let result) = ended.capture, let snapshot = ended.startSnapshot else { Issue.record("no result"); return }
         #expect(try await again.call(.stop(run: started.run.id)) == .ok)
         let repo = canonicalHome + "/.pre/projects/\(workspace.value.uuidString.lowercased())/repository"
@@ -440,7 +423,7 @@ extension PreServerTests {
         try Data(repeating: 66, count: limit + 1).write(to: URL(fileURLWithPath: home + "/over.txt"))
         #expect(try await read("~/over.txt", from: Int64(limit))?.stamp != over.stamp)
         for (path, problem) in [(home, "is a folder"), ("~/pipe", "isn’t a regular file"), ("~/none", "no file"), ("/dev/zero", "isn’t a regular file"),
-                                ("a.txt", "no synced copy")] {
+                                ("a.txt", "needs its branch")] {
             guard case .failure(.invalidRequest(let message))? = try await client.call(.readFile(path: path)) else {
                 Issue.record("\(path) was read"); continue
             }

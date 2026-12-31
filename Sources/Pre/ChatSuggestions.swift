@@ -113,7 +113,7 @@ extension WorkspaceWindowModel {
                 if let shown = hostFile(shownBy: entry) {
                     let label = ChatAttachment(kind: .changes, title: "Remote · \(canonical.lastPathComponent)", text: "", path: path)
                     return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
-                        self.hostFileChatContext(shown.ref, title: label.title)
+                        self.hostFileChatContext(shown.file, title: label.title)
                     })
                 }
                 if mode == .staged || mode == .unstaged || mode == .comparison || mode == .conflicts {

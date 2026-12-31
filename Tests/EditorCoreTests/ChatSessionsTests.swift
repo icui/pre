@@ -207,13 +207,13 @@ struct ChatSessionsTests {
             #expect(link(text, at: marker) == nil, "\(text)")
         }
 
-        let folder = "/home/me/synced/app"
-        func target(_ path: String, in directory: String = folder + "/src", syncedFolder: String? = folder) -> HostPathLink.Target {
-            HostPathLink(path: path).target(in: directory, syncedFolder: syncedFolder)
+        let folder = "/home/me/pre/app-worktrees/main"
+        func target(_ path: String, in directory: String = folder + "/src", worktree: String? = folder) -> HostPathLink.Target {
+            HostPathLink(path: path).target(in: directory, worktree: worktree)
         }
-        #expect(target("a.c") == .synced("src/a.c") && target("../b.c") == .synced("b.c") && target(folder + "/x/./b.c") == .synced("x/b.c"))
-        #expect(target("../../app-2/b.c") == .outside("/home/me/synced/app-2/b.c") && target("~/n.txt") == .outside("~/n.txt"))
-        #expect(target("a.c", in: "/tmp", syncedFolder: nil) == .outside("/tmp/a.c"))
+        #expect(target("a.c") == .inWorktree("src/a.c") && target("../b.c") == .inWorktree("b.c") && target(folder + "/x/./b.c") == .inWorktree("x/b.c"))
+        #expect(target("../../../app-2/b.c") == .outside("/home/me/pre/app-2/b.c") && target("~/n.txt") == .outside("~/n.txt"))
+        #expect(target("a.c", in: "/tmp", worktree: nil) == .outside("/tmp/a.c"))
     }
 
     @Test func fixtureStreamStopsWhenCancelled() async {

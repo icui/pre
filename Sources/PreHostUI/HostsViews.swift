@@ -33,40 +33,6 @@ public struct HostsSections: View {
     }
 }
 
-/// Where one host's new synced folders go. Applied when editing ends.
-private struct SyncedFoldersField: View {
-    @ObservedObject var model: HostsModel
-    let host: ExecutionHostProfile
-    private final class Draft: ObservableObject { @Published var text = "" }
-    @StateObject private var draft = Draft()
-    @FocusState private var isEditing: Bool
-
-    private var isInvalid: Bool { !draft.text.trimmingCharacters(in: .whitespaces).isEmpty && ExecutionHostList.folder(draft.text) == nil }
-
-    var body: some View {
-        TextField("Synced copies", text: $draft.text, prompt: Text("Asked the first time you sync"))
-            .autocorrectionDisabled()
-            #if os(iOS)
-            .textInputAutocapitalization(.never)
-            #endif
-            .focused($isEditing)
-            .onSubmit(apply)
-            .onChange(of: isEditing) { if !isEditing { apply() } }
-            .onChange(of: model.syncedFolders(on: host.id), initial: true) { draft.text = model.syncedFolders(on: host.id) ?? "" }
-            .onDisappear(perform: apply)
-            .accessibilityIdentifier("PreSyncedFoldersField_\(host.name)")
-        if isInvalid { Text("Start with ~/ or /, such as ~/synced.").font(.caption).foregroundStyle(.red) }
-        Text("New projects each get a folder here, such as \(ExecutionHostList.folder(draft.text) ?? "~/synced")/app. To move one you already sync, choose Synced Copy › Move Synced Copy… in its location button’s menu.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-    }
-
-    private func apply() {
-        guard !isInvalid else { return }
-        model.setSyncedFolders(ExecutionHostList.folder(draft.text), on: host.id)
-    }
-}
-
 struct HostSection: View {
     @ObservedObject var model: HostsModel
     @ObservedObject var session: HostSession
@@ -119,7 +85,6 @@ struct HostSection: View {
                 LabeledContent("Release", value: info.release)
                 LabeledContent("Can run", value: info.capabilities.isEmpty ? "Nothing yet" : info.capabilities.map(\.label).joined(separator: ", "))
             }
-            SyncedFoldersField(model: model, host: session.profile)
             if session.changedKeyTrustedInPre {
                 HStack {
                     Text("The old key was trusted in Pre. Forget it only if you know the host was reinstalled.")

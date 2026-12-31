@@ -99,8 +99,6 @@ func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) a
     case .originRefs:
         let refs = await HostGit.run(["for-each-ref", "--format=%(refname) %(objectname)%00"], in: origin(of: repo))
         return Observer.records(refs.stdout).map { "origin \($0)" }
-    case .returnCommits(let steps):
-        return try await returnCommits(steps, backend, repo)
     case .takeCommits(let steps):
         return try await takeCommits(steps, backend, repo)
     default:
@@ -108,87 +106,9 @@ func performAll(_ op: WriteOp, _ backend: any GitContractBackend, _ repo: URL) a
     }
 }
 
-/// The host's side is host Git for every backend, as Pre Server makes its bundles.
-func returnCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
-    guard let branches = (backend as? ServiceBackend)?.branches else { throw ContractError.notImplemented("returning commits") }
-    let host = repo.deletingLastPathComponent().appending(path: "worktree", directoryHint: .isDirectory)
-    let bundle = repo.deletingLastPathComponent().appending(path: "return.bundle")
-    try await hostGit(["clone", "-q", repo.path, host.path], in: repo.deletingLastPathComponent())
-    try await hostGit(["switch", "-q", "-c", "quiet-harbor"], in: host)
-    var left: CommitID?, values: [String] = []
-
-    func refs() async -> [String] { await Observer.state(repo).filter { $0.hasPrefix("ref ") } }
-    func commit(_ name: String, in folder: URL) async throws -> CommitID {
-        try CommitID(await HostGit.run(["rev-parse", name], in: folder).stdoutText.trimmingCharacters(in: .newlines))
-    }
-    func bring(cut: Bool = false) async throws {
-        let tip = try CommitID(await HostGit.run(["rev-parse", "HEAD"], in: host).stdoutText.trimmingCharacters(in: .newlines))
-        let known = try await branches.known(tip, repo)
-        values.append("here \(known.isHere)")
-        if !known.isHere {
-            var range = [BranchTransferGit.bundled(tip)]
-            for have in known.tips where await HostGit.run(["cat-file", "-e", have.value], in: host).outcome.isSuccess { range.append("^\(have)") }
-            try await hostGit(["update-ref", BranchTransferGit.bundled(tip), tip.value], in: host)
-            let made = await HostGit.run(["bundle", "create", "--quiet", bundle.path, "--stdin"], in: host, stdin: Data((range.joined(separator: "\n") + "\n").utf8))
-            guard made.outcome.isSuccess else { throw ContractError.failed("harness bundle: \(HostGit.message(made))") }
-            if cut {
-                let data = try Data(contentsOf: bundle)
-                try data.prefix(data.count / 2).write(to: bundle)
-                let before = await refs()
-                do { try await branches.receive(bundle, tip, "one", repo) } catch {
-                    values.append("cut refused, refs \(sameLines(before, await refs()) ? "unchanged" : "changed")")
-                    return
-                }
-                throw ContractError.failed("accepted part of a transfer")
-            }
-        }
-        try await branches.receive(known.isHere ? nil : bundle, tip, "one", repo)
-        let hold = try await branches.move("quiet-harbor", tip, left, repo)
-        if hold == nil { left = tip }
-        values.append("hold \(hold?.rawValue ?? "none")")
-        values += await refs().filter { $0.hasPrefix("ref refs/heads/quiet-harbor ") }
-    }
-
-    for step in steps {
-        switch step {
-        case .commit(let path, let text):
-            try Data(text.utf8).write(to: host.appending(path: path))
-            try await hostGit(["add", "--", path], in: host)
-            try await hostGit(["commit", "-q", "-m", path], in: host)
-        case .commitBinary(let path, let size):
-            var seed: UInt64 = 42
-            let bytes = (0..<size).map { _ in seed = seed &* 6364136223846793005 &+ 1442695040888963407; return UInt8(truncatingIfNeeded: seed >> 33) }
-            try Data(bytes).write(to: host.appending(path: path))
-            try await hostGit(["add", "--", path], in: host)
-            try await hostGit(["commit", "-q", "-m", path], in: host)
-        case .host(let args): try await hostGit(args, in: host)
-        case .here(let args): try await hostGit(args, in: repo)
-        case .hereFile(let path, let text): try Data(text.utf8).write(to: repo.appending(path: path))
-        case .bring: try await bring()
-        case .bringCut: try await bring(cut: true)
-        case .mergeHost, .mergeBranch: throw ContractError.failed("\(step) isn’t for returning commits")
-        case .compare:
-            let tip = try await commit("HEAD", in: host), head = try await commit("HEAD", in: repo)
-            values.append("branch \(try await branches.tip("quiet-harbor", repo)?.value ?? "none")")
-            values.append("contained \(try await branches.contains(tip, head, repo))")
-            if try await branches.known(tip, repo).isHere { values.append("clean \(try await branches.mergesCleanly(tip, repo))") }
-        case .takeRewritten, .deleteBranch:
-            var new: CommitID?
-            if case .takeRewritten = step { new = try await commit("HEAD", in: host) }
-            do {
-                guard let old = left else { throw ContractError.failed("nothing was brought yet") }
-                try await branches.replace("quiet-harbor", old, new, repo)
-                if new != nil { left = new }
-                values.append("replaced")
-            } catch { values.append("refused") }
-            values += await refs().filter { $0.hasPrefix("ref refs/heads/quiet-harbor ") }
-        }
-    }
-    return values
-}
-
-/// As above, for the host's own copy of a branch that's here too.
-func takeCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
+/// A host's own copy of a branch that's here too. The host's side is host Git for every backend, as Pre
+/// Server makes its bundles.
+func takeCommits(_ steps: [HostStep], _ backend: any GitContractBackend, _ repo: URL) async throws -> [String] {
     guard let transfers = (backend as? ServiceBackend)?.transfers else { throw ContractError.notImplemented("taking commits") }
     let host = repo.deletingLastPathComponent().appending(path: "worktree", directoryHint: .isDirectory)
     let bundle = repo.deletingLastPathComponent().appending(path: "take.bundle"), id = UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!
@@ -248,7 +168,6 @@ func takeCommits(_ steps: [ReturnStep], _ backend: any GitContractBackend, _ rep
             } catch { values.append("merge stopped") }
             values.append("merged " + (await line(["log", "-1", "--format=%s %P"], in: repo)))
             values.append("status " + (await line(["status", "--porcelain"], in: repo)).replacingOccurrences(of: "\n", with: ", "))
-        default: throw ContractError.failed("\(step) isn’t for taking commits")
         }
     }
     return values
@@ -287,7 +206,6 @@ func run(_ c: ContractCase, _ backend: any GitContractBackend) async -> CaseResu
         return CaseResult(status: "fail", detail: "\(error)")
     }
     let before = await Observer.state(repo)
-    let indexBefore = await Observer.indexFileDigest(repo)
     let limitations = await backend.limitations(repo)
     let optional = c.feature != nil
 
@@ -336,11 +254,6 @@ func run(_ c: ContractCase, _ backend: any GitContractBackend) async -> CaseResu
         if let fsck = after.first(where: { $0.hasPrefix("fsck ") }), fsck != "fsck ok" { problems.append(fsck) }
         let newLocks = after.filter { $0.hasPrefix("lock ") && !before.contains($0) }
         if !newLocks.isEmpty { problems.append("left \(newLocks.joined(separator: ", "))") }
-        if op.isSnapshot, failure == nil {
-            let indexLines = { (lines: [String]) in lines.filter { $0.hasPrefix("index ") || $0.hasPrefix("HEAD ") } }
-            if !sameLines(indexLines(before), indexLines(after)) { problems.append("snapshot changed the index entries or HEAD") }
-            if await Observer.indexFileDigest(repo) != indexBefore { problems.append("snapshot rewrote the live index file") }
-        }
         let detail = failure.map { "failed as expected: \($0)" } ?? ""
         return problems.isEmpty
             ? CaseResult(status: "pass", detail: detail, value: value, state: after)

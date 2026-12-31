@@ -32,7 +32,6 @@ struct ProjectFind: View {
         let entry = model.entry(for: url, isDirectory: false)
         selected = target.id
         model.previews.remove(url)
-        model.hostModes[entry.id] = nil
         model.searchTarget = (url, target.match)
         model.openLink(entry, placement: placement)
     }

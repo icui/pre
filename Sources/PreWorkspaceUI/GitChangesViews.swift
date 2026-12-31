@@ -12,8 +12,6 @@ public protocol GitChangesModel: ObservableObject {
     /// The remote command running now ("Fetching…"); one runs at a time.
     var remoteAction: String? { get }
     var isCommitting: Bool { get }
-    /// A remote commit is being made; what moves the branch is refused until then.
-    var isCommittingRemoteChanges: Bool { get }
     var commitShortcutEnabled: Bool { get }
     var lastCommit: MadeCommit? { get }
 
@@ -32,7 +30,6 @@ public protocol GitChangesModel: ObservableObject {
     func setAmend(_ on: Bool)
     func undoLastCommit()
 
-    func shouldCheckOut(_ name: String) async -> Bool
     func switchBranch(_ name: String)
     func newBranch()
     func mergeBranch(_ name: String)
@@ -55,31 +52,10 @@ public protocol GitChangesModel: ObservableObject {
 }
 
 public extension GitChangesModel {
-    func chooseBranch(_ name: String) {
-        Task { if await shouldCheckOut(name) { switchBranch(name) } }
-    }
-}
-
-public extension GitChangesModel {
     /// Amend… on the latest commit: shows the commit box with its message, also with nothing to commit.
     func amendLastCommit() {
         UserDefaults.standard.set(ChangesListKind.working.rawValue, forKey: ChangesLayoutKeys.list)
         setAmend(true)
-    }
-}
-
-/// What the groups of files here read from a host's synced copy when one exists.
-public struct GitRemoteChangesInfo {
-    public let hostName: String
-    /// A commit, move or apply there is running, which writes the files or index here.
-    public let isBusy: Bool
-    /// Leave these edits only on the host, taking them out of the files here.
-    public let moveToHost: ([GitChange]) -> Void
-
-    public init(hostName: String, isBusy: Bool, moveToHost: @escaping ([GitChange]) -> Void) {
-        self.hostName = hostName
-        self.isBusy = isBusy
-        self.moveToHost = moveToHost
     }
 }
 
@@ -93,7 +69,6 @@ public struct GitRemoteChangesInfo {
 public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: View, Banner: View, RemoteSection: View, RowMenu: View>: View {
     @ObservedObject var model: Model
     let repo: GitWorkspace
-    let remoteChanges: GitRemoteChangesInfo?
     /// Names the files here, once a host's sections can follow them.
     let showsLocalHeader: Bool
     let branchAccessory: BranchAccessory
@@ -102,14 +77,13 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     let rowMenu: (SmartEntry, GitChange?, String) -> RowMenu
     let compactRowMenu: (@MainActor (SmartEntry, GitChange?, String) -> [ContextMenuItem])?
 
-    public init(model: Model, repo: GitWorkspace, remoteChanges: GitRemoteChangesInfo? = nil, showsLocalHeader: Bool = false,
+    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
                 @ViewBuilder banner: () -> Banner,
                 @ViewBuilder remoteSection: () -> RemoteSection,
                 @ViewBuilder rowMenu: @escaping (SmartEntry, GitChange?, String) -> RowMenu) {
         self.model = model
         self.repo = repo
-        self.remoteChanges = remoteChanges
         self.showsLocalHeader = showsLocalHeader
         self.branchAccessory = branchAccessory()
         self.banner = banner()
@@ -118,7 +92,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         self.compactRowMenu = nil
     }
 
-    public init(model: Model, repo: GitWorkspace, remoteChanges: GitRemoteChangesInfo? = nil, showsLocalHeader: Bool = false,
+    public init(model: Model, repo: GitWorkspace, showsLocalHeader: Bool = false,
                 @ViewBuilder branchAccessory: () -> BranchAccessory,
                 @ViewBuilder banner: () -> Banner,
                 @ViewBuilder remoteSection: () -> RemoteSection,
@@ -126,7 +100,6 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     where RowMenu == EmptyView {
         self.model = model
         self.repo = repo
-        self.remoteChanges = remoteChanges
         self.showsLocalHeader = showsLocalHeader
         self.branchAccessory = branchAccessory()
         self.banner = banner()
@@ -140,7 +113,6 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     branchMenu
-                        .disabled(model.isCommittingRemoteChanges)
                     Spacer()
                     GitRemoteButtons(model: model, repo: repo)
                 }
@@ -186,7 +158,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
     /// The commit box, or what a clean folder says instead.
     @ViewBuilder private var localCommit: some View {
         if repo.offersCommit(model.commitOptions) {
-            GitCommitBox(model: model, repo: repo, isHostBusy: remoteChanges?.isBusy == true)
+            GitCommitBox(model: model, repo: repo)
                 .listRowSeparator(showsLocalHeader ? .automatic : .hidden, edges: .top)
                 .listRowBackground(Color.clear)
         } else if model.lastCommit?.hash == repo.status.oid, repo.operation == nil {
@@ -206,7 +178,7 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
         Menu {
             ForEach(repo.branches, id: \.self) { name in
                 Toggle(name, isOn: Binding(get: { name == repo.status.branch },
-                                           set: { _ in model.chooseBranch(name) }))
+                                           set: { _ in model.switchBranch(name) }))
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
@@ -285,9 +257,6 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
 
     private func section(_ group: String, entries: [SmartEntry]) -> some View {
         let action = GitIndexAction(group: group)
-        let remote = group == "Unstaged" || group == "Untracked" ? remoteChanges : nil
-        // A remote commit or move is writing these files and the index.
-        let isBusy = remoteChanges?.isBusy == true
         return Section {
             ForEach(entries) { diff in
                 let change = repo.status.changes.first { $0.path == diff.title }
@@ -309,24 +278,13 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                                 Image(systemName: "arrow.uturn.backward.circle")
                             }
                             .buttonStyle(.borderless)
-                            .disabled(isBusy)
                             .help("Discard Changes…")
                             .accessibilityLabel("Discard Changes to \(diff.title)")
-                        }
-                        if let remote {
-                            Button { remote.moveToHost([change]) } label: {
-                                Image(systemName: "minus.circle")
-                            }
-                            .buttonStyle(.borderless)
-                            .disabled(isBusy)
-                            .help("Move to \(remote.hostName)")
-                            .accessibilityLabel("Move \(diff.title) to \(remote.hostName)")
                         }
                         Button { action.run(on: [change], model: model) } label: {
                             Image(systemName: action.symbol)
                         }
                         .buttonStyle(.borderless)
-                        .disabled(isBusy)
                         .help(action.title)
                         .accessibilityLabel("\(action.title) \(diff.title)")
                     }
@@ -349,20 +307,10 @@ public struct GitWorkingChangesList<Model: GitChangesModel, BranchAccessory: Vie
                     Button("Discard All") { model.discard(repo.changes(in: group)) }
                         .buttonStyle(.borderless)
                         .font(.caption)
-                        .disabled(isBusy)
-                }
-                if let remote {
-                    Button("Move All to \(remote.hostName)") { remote.moveToHost(repo.changes(in: group)) }
-                        .buttonStyle(.borderless)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .disabled(isBusy)
-                        .help("Leave these changes only on \(remote.hostName)")
                 }
                 Button(action.allTitle) { action.run(on: repo.changes(in: group), model: model) }
                     .buttonStyle(.borderless)
                     .font(.caption)
-                    .disabled(isBusy)
             }
         }
     }
@@ -391,7 +339,7 @@ struct GitRemoteButtons<Model: GitChangesModel>: View {
             Button { model.pull() } label: {
                 count(repo.status.behind, systemImage: "arrow.down")
             }
-            .disabled(busy || model.isCommittingRemoteChanges || upstream.isEmpty)
+            .disabled(busy || upstream.isEmpty)
             .help(upstream.isEmpty ? "This branch has no upstream to pull from"
                   : "Pull from \(upstream)" + (repo.status.behind > 0 ? " (\(repo.status.behind) behind)" : ""))
             .accessibilityLabel("Pull")
@@ -426,7 +374,6 @@ private struct LastCommitLine<Model: GitChangesModel>: View {
                 Button("Undo") { model.undoLastCommit() }
                     .linkButton()
                     .foregroundStyle(.tint)
-                    .disabled(model.isCommittingRemoteChanges)
                     .help("Move the branch back and keep the changes staged")
             }
         }
@@ -439,14 +386,11 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
     @ObservedObject var model: Model
     let repo: GitWorkspace
     var autoFocus: Bool
-    /// Work on a host is writing the files or index here.
-    var isHostBusy: Bool
 
-    public init(model: Model, repo: GitWorkspace, autoFocus: Bool = false, isHostBusy: Bool = false) {
+    public init(model: Model, repo: GitWorkspace, autoFocus: Bool = false) {
         self.model = model
         self.repo = repo
         self.autoFocus = autoFocus
-        self.isHostBusy = isHostBusy
     }
 
     private struct AutoGenerateTrigger: Equatable {
@@ -471,7 +415,7 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
             suggested: model.activeSuggestedCommitMessage,
             isBusy: model.isGeneratingCommitMessage || model.isAutoGeneratingCommitMessage,
             unavailable: canGenerate ? nil : "No changes to summarize",
-            isDisabled: model.isGeneratingCommitMessage || model.isCommitting || isHostBusy
+            isDisabled: model.isGeneratingCommitMessage || model.isCommitting
         ) { model.generateCommitMessage() }
     }
 
@@ -479,11 +423,11 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
         let options = model.commitOptions
         let plan = GitCommit.plan(message: model.effectiveCommitMessage, status: repo.status, options: options,
                                   head: repo.head, operation: repo.operation)
-        let commitDisabled = plan.blocker != nil || model.isCommitting || isHostBusy
+        let commitDisabled = plan.blocker != nil || model.isCommitting
         CommitMessageBox(
             message: $model.commitMessage,
             placeholder: options.amend ? "Message for the amended commit" : "Commit message",
-            draft: draft, buttonTitle: plan.buttonTitle, isDisabled: commitDisabled, optionsDisabled: isHostBusy,
+            draft: draft, buttonTitle: plan.buttonTitle, isDisabled: commitDisabled,
             isDefault: true, shortcutEnabled: model.commitShortcutEnabled, autoFocus: autoFocus, identifier: "PreCommit"
         ) {
             model.commit(thenPush: false)
@@ -501,13 +445,12 @@ public struct GitCommitBox<Model: GitChangesModel>: View {
                     .truncationMode(.tail)
             }
             .borderlessMenu()
-            .disabled(isHostBusy)
             .help(options.scope.help)
             .accessibilityLabel("What to commit")
             Toggle("Amend", isOn: Binding(get: { options.amend }, set: { model.setAmend($0) }))
                 .checkboxToggle()
                 .fixedSize()
-                .disabled(repo.head == nil || isHostBusy)
+                .disabled(repo.head == nil)
                 .help("Replace the last commit with this message and anything staged")
         } options: {
             Toggle("Sign Off", isOn: $model.commitOptions.signOff)

@@ -7,12 +7,7 @@ extension WorkspaceWindowModel {
     var branchChangesContext: BranchChangesContext {
         BranchChangesContext(git: git, service: gitService, revision: gitRevision,
                              pullRequestBase: gitHub.branch == git?.status.branch ? gitHub.pullRequest?.baseRefName : nil,
-                             defaultBranch: configuredDefaultBranch,
-                             targets: { [weak self] in self?.branchTarget($0) })
-    }
-
-    private func branchTarget(_ worktree: String) -> BranchChangesTarget? {
-        git.flatMap { hostSync.branchTarget(worktree, root: $0.root) }
+                             defaultBranch: configuredDefaultBranch)
     }
 }
 
@@ -31,10 +26,10 @@ struct BranchFileDiffView: View {
     }
 
     var body: some View {
-        let context = model.branchChangesContext.showing(SmartEntry.branchDiffWorktree(entry.id))
+        let context = model.branchChangesContext
         let base = state.base(for: context.branch)
         VStack(spacing: 0) {
-            BranchDiffCaption(base: base, context: context)
+            BranchDiffCaption(base: base)
             Divider()
             DiffPatchView(
                 document: content.splitDocument,
