@@ -9,6 +9,9 @@ extension IPadModel: RemoteChatCoordinator {
     var chatWorkspace: URL? { workspace?.root }
     var chatRoot: URL? { git?.root ?? chatWorkspace }
     var chatHosts: HostsModel? { hosts }
+    var chatBranches: HostBranchSync? { hostBranches }
+    var hostAgentProfiles: HostAgentProfileStore { hostProfiles }
+    func hostCommand(_ provider: AgentProvider) -> String { Self.hostExecutable(provider, settings) }
     func hostChatTarget(_ session: ChatSession) -> HostChatTarget? {
         chatHost(session).map { host in
             HostChatTarget(host: host, profile: chatProfileName(for: host),
@@ -31,6 +34,9 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     func restoreToComposer(_ drafts: [ChatDraft], in id: String) {
+        // The composer keeps only text, so findings go back to their card.
+        var drafts = drafts
+        chats.update(id) { drafts = $0.takeBackFeedback(in: drafts) }
         guard !drafts.isEmpty else { return }
         chatText[id] = (drafts.map(\.text) + [chatText[id] ?? ""]).filter { !$0.isEmpty }.joined(separator: "\n")
     }
@@ -118,6 +124,7 @@ extension IPadModel: RemoteChatCoordinator {
     /// Moves a chat to past chats, stopping its reply. One with nothing in it is removed instead.
     func finishStoppedChat(_ id: String) {
         guard let chat = chats.session(id), !chat.isFinished else { return }
+        for review in chats.session(id)?.reviews ?? [] { stopHostReview(review.id, in: id) }
         if chatStarts[id] != nil || !chat.queue.isEmpty { stopChat(id) }
         chatPlanTokens[id] = nil
         closeRemoteSession(chat)
@@ -136,6 +143,7 @@ extension IPadModel: RemoteChatCoordinator {
 
     /// Deletes a chat, its transcript and its panes (e.g. a past chat from History).
     func removeChat(_ id: SmartEntry.ID) {
+        for review in chats.session(id)?.reviews ?? [] { stopHostReview(review.id, in: id) }
         stopChat(id)
         if let session = chats.session(id) { closeRemoteSession(session) }
         removeFromLayout(id)
@@ -170,7 +178,8 @@ extension IPadModel: RemoteChatCoordinator {
     func chatArchiveCandidate(_ session: ChatSession) -> ChatAutoArchiveTracker.Candidate {
         ChatAutoArchiveTracker.Candidate(id: session.id, isEligible: ChatAutoArchiveTracker.isEligible(
             session: session, isShown: area.shownEntries.contains(session.id), isPinned: pins.pinned.contains(session.id),
-            hasDraft: hasDraft(session.id), hasBackgroundTasks: false, hasRunningReview: loadingHostChanges.contains(session.id)))
+            hasDraft: hasDraft(session.id), hasBackgroundTasks: false,
+            hasRunningReview: loadingHostChanges.contains(session.id) || session.reviews.contains { $0.agentReview?.status == .running }))
     }
 
     // Keep unsent text on this device. Draft-only chats have no transcript to reopen.
@@ -198,6 +207,9 @@ extension IPadModel: RemoteChatCoordinator {
         // without cancelling the live send when the app merely goes into the background.
         var snapshot = chats
         for id in chatStarts.keys { snapshot.update(id, Self.takeBackStart) }
+        for chat in snapshot.sessions where !chat.queue.isEmpty {
+            snapshot.update(chat.id) { $0.queue = $0.takeBackFeedback(in: $0.queue) }
+        }
         for chat in snapshot.sessions where chat.writeWait != nil && !chat.messages.contains(where: { $0.role == .user }) {
             snapshot.update(chat.id) { $0.releasePlace() }
         }
@@ -236,6 +248,7 @@ extension IPadModel: RemoteChatCoordinator {
         saveChats(includeDrafts: true)
         for task in chatStarts.values { task.cancel() }
         detachRemoteChats()
+        detachHostReviews()
         chatArchive.reset()
     }
 
@@ -257,6 +270,7 @@ extension IPadModel: RemoteChatCoordinator {
         for session in chats.sessions where session.hostRun != nil && remoteChats[session.id] == nil {
             followChat(session.id)
         }
+        resumeHostReviews()
     }
 
     /// The branch the chat runs on: the one it started on, or the one checked out here before its first message.
@@ -422,7 +436,7 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     private func startChat(_ id: String, draft: ChatDraft, sent: ChatMessage, history: [ChatMessage], session: ChatSession) {
-        guard let host = chatHost(session), let root = workspace?.root, let hostBranches,
+        guard let host = chatHost(session), let hostBranches,
               let provider = session.provider.agentProvider else { return }
         let wanted = { [weak self] in self?.chatStarts[id] != nil && !Task.isCancelled }
         chatStarts[id] = Task {
@@ -431,21 +445,14 @@ extension IPadModel: RemoteChatCoordinator {
             do {
                 let ready = try await hostBranches.prepare(chats.session(id)?.place?.branch, on: host, for: .chat(session.title), hostBranchContext(), isWanted: wanted)
                 connection = ready.connection
-                let trusted = try await ready.connection.agentProfiles()
-                hostProfiles.note(trusted, on: host.id)
+                let account = try await trustedAccount(for: provider, on: host, over: ready.connection)
                 guard wanted() else { return }
-                let account = AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name),
-                    sourceProject: root, provider: provider, localProfiles: [], hostBindings: hostProfiles.bindings,
-                    trustedHostProfiles: [host.id: trusted])
-                guard !account.isMissingHostProfile else {
-                    throw ChatError(errorDescription: "Choose an available profile on \(host.name).")
-                }
-                if let bound = session.accountBinding, !bound.isSameAccount(as: account.binding) {
+                if let bound = session.accountBinding, !bound.isSameAccount(as: account) {
                     chatPlanTokens[id] = nil
                     closeRemoteSession(session)
                 }
                 chats.update(id) {
-                    $0.prepareForTurn(under: account.binding)
+                    $0.prepareForTurn(under: account)
                     $0.place?.folder = ready.path
                     $0.place?.branch = ready.branch
                     if let notice = ready.notice { $0.messages.append(ChatMessage(role: .notice, text: notice)) }
@@ -454,7 +461,7 @@ extension IPadModel: RemoteChatCoordinator {
                 let skills = await skillsToSend(draft.skills, in: id, over: ready.connection)
                 let planAccess = await grantPlan(to: session, over: ready.connection)
                 try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
-                    account: account.binding, executable: Self.hostExecutable(provider, settings),
+                    account: account, executable: Self.hostExecutable(provider, settings),
                     skills: skills, plan: planAccess, wanted: wanted)
                 chatStarts[id] = nil
                 checkpointChats()
@@ -479,6 +486,20 @@ extension IPadModel: RemoteChatCoordinator {
                 releaseChats()
             }
         }
+    }
+
+    /// The account to use on `host`, decided from the host's profiles as they are now.
+    func trustedAccount(for provider: AgentProvider, on host: ExecutionHostProfile, over connection: HostConnection) async throws -> AgentAccountBinding {
+        let trusted = try await connection.agentProfiles()
+        hostProfiles.note(trusted, on: host.id)
+        guard let root = workspace?.root else { throw CancellationError() }
+        let account = AgentAccountResolver.resolve(destination: .remote(id: host.id, name: host.name),
+            sourceProject: root, provider: provider, localProfiles: [], hostBindings: hostProfiles.bindings,
+            trustedHostProfiles: [host.id: trusted])
+        guard !account.isMissingHostProfile else {
+            throw ChatError(errorDescription: "Choose an available profile on \(host.name).")
+        }
+        return account.binding
     }
 
     /// The command the host looks up on its own PATH.
@@ -622,6 +643,7 @@ extension IPadModel: RemoteChatCoordinator {
     }
 
     private func returnQueue(_ id: String) {
+        chats.update(id) { $0.queue = $0.takeBackFeedback(in: $0.queue) }
         guard let session = chats.session(id) else { return }
         chatText[id] = draftText(session)
         chats.update(id) {

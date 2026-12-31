@@ -201,6 +201,11 @@ final class IPadModel: ObservableObject {
     var remoteChats: [String: RemoteChat] = [:]
     var chatControls: [String: ChatTurnControl] = [:]
     var chatPlanTokens: [String: UUID] = [:]
+    // Inline reviews of a run's changes (HostRunReviews.swift), by `RunReview.id`.
+    var reviewStarts: [UUID: Task<Void, Never>] = [:]
+    var remoteReviews: [UUID: RemoteChat] = [:]
+    var reviewControls: [UUID: ChatTurnControl] = [:]
+    @Published var reviewApprovals: [UUID: AgentApprovalRequest] = [:]
     /// Instructions a chat can start with, such as `plan`: Pre's own and the project's.
     private(set) var skillCatalog = SkillCatalog.bundled
 
