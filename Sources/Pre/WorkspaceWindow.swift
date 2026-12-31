@@ -15,6 +15,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             reconcileMerge(previous: oldValue)
+            reconcileBranchPanes(for: git)
             gitRevision += 1
             guard oldValue?.root != git?.root else {
                 // Amend was meant for the commit that was HEAD.
@@ -426,6 +427,12 @@ final class WorkspaceWindowModel: ObservableObject {
             clearAutoCommitMessage()
         }
 
+        if resolved.bool(for: .separatePanesPerBranch) {
+            let previous = branchLayouts
+            branchLayouts.recordCurrent(area.layout, branch: git?.checkedOutBranch, operation: git?.operation, enabled: true)
+            if branchLayouts != previous { saveArea() }
+        }
+
         let nextKeepOut = resolved.bool(for: .workspaceKeepPreOutOfGit)
         let nextPlanFolder = resolved.string(for: .planFolder)
         if let main = folders.main {
@@ -522,6 +529,7 @@ final class WorkspaceWindowModel: ObservableObject {
             saveArea()
         }
     }
+    var branchLayouts = BranchPaneLayouts()
     var layout: MainAreaLayout { area.layout }
     @Published var recentFiles = RecentFiles()
     /// File and folder entries added by Open All and not opened yet, in selection order. They show a
@@ -2206,9 +2214,11 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let file = MainAreaStore.load(main: main) else {
             sidebarPins = SidebarPins()
             selectedTitlebarTaskLabel = nil
+            branchLayouts = BranchPaneLayouts()
             area = MainAreaState()
             return
         }
+        branchLayouts = file.branchLayouts ?? BranchPaneLayouts()
         var state = file.state
         // A reference removed since the layout was saved, or an entry kind Pre no longer has
         // (the old Workspaces entry), leaves nothing to show. Keep Git entries while `refreshGit()`
@@ -2238,52 +2248,81 @@ final class WorkspaceWindowModel: ObservableObject {
                 recents.record(fileEntry(URL(filePath: String(leaf.entry.dropFirst(5)))), preserving: restoredProtected)
             }
         }
-        for id in restoredPins.pinned where id.hasPrefix("file:") {
+        for id in restoredPins.pinned where id.hasPrefix("file:") && MainAreaStore.exists(id) {
             if !recents.entries.contains(where: { $0.id == id }) {
                 recents.record(fileEntry(URL(filePath: String(id.dropFirst(5)))), preserving: restoredProtected)
             }
         }
         recentFiles = recents
         unreadEntries = restoredUnread.filter { recents.index(of: $0) != nil }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.homeID })
-            || restoredPins.pinned.contains(SmartEntry.homeID) {
-            folders.isHomeShown = true
-        }
-        if state.layout.pane(containing: SmartEntry.userGuide.id) != nil || restoredPins.pinned.contains(SmartEntry.userGuide.id) {
-            folders.isGuideShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.settingsID })
-            || restoredPins.pinned.contains(SmartEntry.settingsID) {
-            folders.isSettingsShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.findID })
-            || restoredPins.pinned.contains(SmartEntry.findID) {
-            folders.isFindShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.historyID })
-            || restoredPins.pinned.contains(SmartEntry.historyID) {
-            folders.isHistoryShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.problemsID })
-            || restoredPins.pinned.contains(SmartEntry.problemsID) {
-            folders.isProblemsShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.configureBuildID })
-            || restoredPins.pinned.contains(SmartEntry.configureBuildID) {
-            folders.isTasksEditorShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.worktreesID })
-            || restoredPins.pinned.contains(SmartEntry.worktreesID) {
-            folders.isWorktreesShown = true
-        }
-        if state.layout.leaves.contains(where: { $0.entry == SmartEntry.githubID })
-            || restoredPins.pinned.contains(SmartEntry.githubID) {
-            folders.isGitHubShown = true
-        }
+        syncShownToolFlags(for: state.layout, pinned: restoredPins.pinned)
         sidebarPins = restoredPins
         sidebarClose = SidebarClose(hidden: Set(file.hidden))
         selectedTitlebarTaskLabel = file.selectedTask
         area = state
+    }
+
+    private func syncShownToolFlags(for layout: MainAreaLayout, pinned: [String]) {
+        let entries = Set(layout.leaves.map(\.entry)).union(pinned)
+        if entries.contains(SmartEntry.homeID) { folders.isHomeShown = true }
+        if entries.contains(SmartEntry.userGuide.id) { folders.isGuideShown = true }
+        if entries.contains(SmartEntry.settingsID) { folders.isSettingsShown = true }
+        if entries.contains(SmartEntry.findID) { folders.isFindShown = true }
+        if entries.contains(SmartEntry.historyID) { folders.isHistoryShown = true }
+        if entries.contains(SmartEntry.problemsID) { folders.isProblemsShown = true }
+        if entries.contains(SmartEntry.configureBuildID) { folders.isTasksEditorShown = true }
+        if entries.contains(SmartEntry.worktreesID) { folders.isWorktreesShown = true }
+        if entries.contains(SmartEntry.githubID) { folders.isGitHubShown = true }
+    }
+
+    private func reconcileBranchPanes(for git: GitWorkspace?) {
+        guard let git else { return }
+        let previous = branchLayouts
+        let nextLayout = branchLayouts.reconcile(
+            branch: git.checkedOutBranch,
+            branches: git.branches,
+            operation: git.operation,
+            enabled: settings.bool(for: .separatePanesPerBranch),
+            currentLayout: area.layout
+        )
+        guard let nextLayout else {
+            if branchLayouts != previous { saveArea() }
+            return
+        }
+        applyBranchLayout(nextLayout)
+    }
+
+    private func applyBranchLayout(_ nextLayout: MainAreaLayout) {
+        var updated = area
+        updated.replaceLayout(nextLayout)
+        updated.prune { id in
+            if id.hasPrefix("file:") || id.hasPrefix("folder:") {
+                return MainAreaStore.exists(id)
+            }
+            return Self.isGitEntryID(id) || entry(id: id) != nil
+        }
+        let protected = updated.shownEntries.union(sidebarPins.pinned).union(unreadEntries)
+        for id in updated.shownEntries {
+            if id.hasPrefix("file:") {
+                let url = FileNode.canonical(URL(filePath: String(id.dropFirst(5))))
+                if !recentFiles.entries.contains(where: { $0.id == id }) {
+                    recentFiles.record(SmartEntry.file(url, relativeTo: containingFolder(of: url)), preserving: protected)
+                }
+                buffers[url]?.diskChanged()
+            } else if id.hasPrefix("folder:") {
+                let url = FileNode.canonical(URL(filePath: String(id.dropFirst(7))))
+                if !folders.entries.contains(where: { $0.id == id }),
+                   !recentFiles.entries.contains(where: { $0.id == id }) {
+                    recentFiles.record(.folder(url, relativeTo: containingFolder(of: url)), preserving: protected)
+                }
+            }
+        }
+        syncShownToolFlags(for: updated.layout, pinned: sidebarPins.pinned)
+        let previous = area
+        area = updated
+        syncSelection()
+        dropMissingFiles()
+        if area == previous { saveArea() }
     }
 
     static func isGitEntryID(_ id: String) -> Bool {
@@ -2307,6 +2346,8 @@ final class WorkspaceWindowModel: ObservableObject {
 
     func saveArea() {
         guard !isRestoringArea, !deferAreaSave, persistsArea, let main = folders.main else { return }
+        branchLayouts.recordCurrent(area.layout, branch: git?.checkedOutBranch, operation: git?.operation,
+                                    enabled: settings.bool(for: .separatePanesPerBranch))
         do {
             try MainAreaStore.save(.init(state: area, recentFiles: recentFiles.entries.filter { $0.kind == .file }.compactMap { $0.url?.path },
                                          recentFolders: recentFiles.entries.filter { $0.kind == .folder }.compactMap { $0.url?.path },
@@ -2315,7 +2356,8 @@ final class WorkspaceWindowModel: ObservableObject {
                                          unpinned: Array(sidebarPins.unpinned),
                                          persistentOrder: sidebarPins.order,
                                          unread: unreadEntries.filter { id in recentFiles.index(of: id) != nil },
-                                         selectedTask: selectedTitlebarTaskLabel),
+                                         selectedTask: selectedTitlebarTaskLabel,
+                                         branchLayouts: branchLayouts),
                                    main: main, keepOutOfGit: keepsDotPreOutOfGit)
         } catch {
             NSLog("Pre: couldn't save the main area: \(error)")
@@ -2734,7 +2776,7 @@ final class WorkspaceWindowModel: ObservableObject {
             let shown = area.layout.pane(containing: entry.id) != nil || area.popup?.entry == entry.id
             if shown || buffers[url]?.isDirty == true { continue }
             fileModes.removeValue(forKey: entry.id)
-            sidebarPins.remove(entry.id)
+            if !branchLayouts.containsPane(entry.id) { sidebarPins.remove(entry.id) }
             recentFiles.remove(entry.id)
             buffers[url] = nil
             if selection == entry.id { selection = area.focusedEntry }

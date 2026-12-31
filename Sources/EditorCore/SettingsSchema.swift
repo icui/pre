@@ -301,6 +301,7 @@ public extension SettingKey where Value == Int {
 
 public extension SettingKey where Value == Bool {
     static let utilitiesOpenAsPopups = SettingKey<Bool>("mainArea.utilitiesOpenAsPopups")
+    static let separatePanesPerBranch = SettingKey<Bool>("mainArea.separatePanesPerBranch")
     static let editorInsertSpaces = SettingKey<Bool>("editor.insertSpaces")
     static let editorDetectIndentation = SettingKey<Bool>("editor.detectIndentation")
     static let editorWordWrap = SettingKey<Bool>("editor.wordWrap")
@@ -564,6 +565,10 @@ public struct SettingsRegistry: Equatable, Sendable {
         SettingDescriptor(key: SettingKey.utilitiesOpenAsPopups.rawValue, title: "Open Utilities as Popups",
             description: "Find in Files, Settings, and Help open as popups. Turn off to open them in panes.",
             section: .workspace, valueType: .bool, defaultValue: .bool(true),
+            scope: .workspace),
+        SettingDescriptor(key: SettingKey.separatePanesPerBranch.rawValue, title: "Separate Panes per Branch",
+            description: "Remember a separate set of open panes for each Git branch. New or unvisited branches carry over the current panes.",
+            section: .workspace, valueType: .bool, defaultValue: .bool(false),
             scope: .workspace),
         SettingDescriptor(key: SettingKey.sidebarOrder.rawValue, title: "Dynamic Entry Order",
             description: "Order the sidebar entries below the divider.",
