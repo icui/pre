@@ -99,7 +99,8 @@ extension WorkspaceWindowModel {
             unstagedLineStats: git.unstagedLineStats,
             untrackedLineStats: git.untrackedLineStats,
             scope: options.scope,
-            operation: git.operation
+            operation: git.operation,
+            chatReviews: chats.sessions.flatMap { $0.reviews.map(\.id) }
         )
     }
 
@@ -241,7 +242,8 @@ extension WorkspaceWindowModel {
                                              head: currentGit.head, operation: currentGit.operation)
             guard currentPlan.blocker == nil else { return }
             let request = await GitCommitMessageBuilder.build(
-                for: currentGit, plan: currentPlan, amend: false, service: self.hostGit(at: currentGit.root)
+                for: currentGit, plan: currentPlan, amend: false, service: self.hostGit(at: currentGit.root),
+                sessions: self.chats.sessions, chatFolder: self.mainFolder
             )
             guard !Task.isCancelled,
                   self.autoGenerateCommitMessageEnabled,
@@ -303,7 +305,8 @@ extension WorkspaceWindowModel {
                 commitMessageTask = nil
             }
             let request = await GitCommitMessageBuilder.build(
-                for: git, plan: plan, amend: options.amend, service: self.hostGit(at: git.root)
+                for: git, plan: plan, amend: options.amend, service: self.hostGit(at: git.root),
+                sessions: self.chats.sessions, chatFolder: self.mainFolder
             )
             guard !Task.isCancelled, self.git?.root == root else { return }
             if let generated = await provider.generateCommitMessage(request) {

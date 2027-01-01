@@ -442,7 +442,8 @@ public struct ChatModelPopover: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.listHeight != $0 { state.listHeight = $0 } }
         }
         .contentMargins(.top, Self.topScrollMargin, for: .scrollContent)
-        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .safeAreaBar(edge: .top, spacing: 0) {
             HStack {
                 Text(state.configuring ? "Model visibility" : "Choose a model")
@@ -500,18 +501,6 @@ public struct ChatModelPopover: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background {
-                    Rectangle().fill(.regularMaterial)
-                        .padding(.top, -12)
-                        .mask {
-                            VStack(spacing: 0) {
-                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 12)
-                                Color.black
-                            }
-                            .padding(.top, -12)
-                        }
-                }
             }
         }
         .frame(width: 344)

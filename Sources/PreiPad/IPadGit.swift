@@ -365,7 +365,8 @@ extension IPadModel: GitChangesModel {
         return CommitSuggestionContextKey(
             root: git.root, oid: git.status.oid, branch: git.status.branch, changes: git.status.changes,
             stagedLineStats: git.stagedLineStats, unstagedLineStats: git.unstagedLineStats,
-            untrackedLineStats: git.untrackedLineStats, scope: options.scope, operation: git.operation
+            untrackedLineStats: git.untrackedLineStats, scope: options.scope, operation: git.operation,
+            chatReviews: chats.sessions.flatMap { $0.reviews.map(\.id) }
         )
     }
 
@@ -489,7 +490,7 @@ extension IPadModel: GitChangesModel {
                                              head: currentGit.head, operation: currentGit.operation)
             guard currentPlan.blocker == nil else { return }
             let request = await GitCommitMessageBuilder.build(
-                for: currentGit, plan: currentPlan, amend: false, service: service
+                for: currentGit, plan: currentPlan, amend: false, service: service, sessions: self.chats.sessions
             )
             guard !Task.isCancelled,
                   self.autoGenerateCommitMessageEnabled,
@@ -549,7 +550,7 @@ extension IPadModel: GitChangesModel {
             }
             guard let service = self.gitService else { return }
             let request = await GitCommitMessageBuilder.build(
-                for: git, plan: plan, amend: options.amend, service: service
+                for: git, plan: plan, amend: options.amend, service: service, sessions: self.chats.sessions
             )
             guard !Task.isCancelled, self.git?.root == root else { return }
             if let generated = await provider.generateCommitMessage(request) {

@@ -508,6 +508,8 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
     // MARK: - Surface 4: Commit Message Generation
 
+    private static let commitNotesInstruction = "\nChat notes give the purpose of the change: what was asked and what was reported done. Use them for intent, in your own words, and leave out anything the files or diff don't support."
+
     public func generateCommitMessage(_ request: CommitMessageRequest) async -> String? {
         guard !request.files.isEmpty || !request.diffExcerpt.isEmpty else { return nil }
         let status = availability()
@@ -519,7 +521,9 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
 
         let start = ContinuousClock.now
         let maxFiles = contextSize >= 8192 ? 30 : 15
-        let maxDiffChars = contextSize >= 8192 ? 6000 : 2500
+        // Chat notes say what the change is for in less room than the diff they replace.
+        let notes = request.notes.suffix(contextSize >= 8192 ? 3 : 1)
+        let maxDiffChars = (contextSize >= 8192 ? 6000 : 2500) / (notes.isEmpty ? 1 : 2)
 
         var promptLines: [String] = []
         if let branch = request.branch, !branch.isEmpty, branch != "(detached)" {
@@ -542,6 +546,13 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             }
             if request.files.count > maxFiles {
                 promptLines.append("... and \(request.files.count - maxFiles) more files")
+            }
+        }
+        if !notes.isEmpty {
+            promptLines.append("Chat notes:")
+            for note in notes {
+                if let asked = note.asked { promptLines.append("Asked: \(asked)") }
+                if let reported = note.reported { promptLines.append("Reported: \(reported)") }
             }
         }
         let budgetedDiff = CommitDiffBudgeter.budget(request.diffExcerpt, maxTotalChars: maxDiffChars)
@@ -572,11 +583,11 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             let session = LanguageModelSession(
                 model: SystemLanguageModel.default,
                 instructions: """
-                Write a concise, accurate Git commit message that summarizes the entire commit based strictly on the provided file list and diff.
+                Write a concise, accurate Git commit message that summarizes the entire commit based strictly on the provided \(notes.isEmpty ? "file list and diff" : "file list, chat notes and diff").
                 Cover the overall change across all listed files rather than focusing on a single file or minor tweak.
                 Use imperative mood for the subject line (for example: "Add commit message generator", "Fix sidebar scroll offset").
                 Keep the subject under 72 characters with no trailing period, quotes, or markdown.
-                Leave body empty for small or single-purpose changes; only add a short body when multiple distinct changes need summarizing.
+                Leave body empty for small or single-purpose changes; only add a short body when multiple distinct changes need summarizing.\(notes.isEmpty ? "" : Self.commitNotesInstruction)
                 """
             )
             let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 160)

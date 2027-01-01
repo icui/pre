@@ -202,11 +202,14 @@ extension GitStatus {
 
 /// Builds bounded `CommitMessageRequest` payloads for local Git changes across Mac and iPad.
 public enum GitCommitMessageBuilder {
+    /// `sessions` are the chats whose turns may explain the changes; local ones work in `chatFolder`.
     public static func build(
         for git: GitWorkspace,
         plan: CommitPlan,
         amend: Bool,
         service: any GitService,
+        sessions: [ChatSession] = [],
+        chatFolder: URL? = nil,
         diffBudget: Int = 8000
     ) async -> CommitMessageRequest {
         let nonConflicted = git.status.changes.filter { !$0.conflicted }
@@ -221,6 +224,7 @@ public enum GitCommitMessageBuilder {
 
         var files: [CommitMessageFileSummary]
         var rawDiffParts: [String] = []
+        var versions: [CommitFileVersions] = []
         if amend {
             let summary = try? await service.summary(.sinceParent(staged: plan.scope == .staged))
             files = (summary?.files ?? []).map { CommitMessageFileSummary(path: $0.path, status: String($0.status)) }
@@ -268,7 +272,9 @@ public enum GitCommitMessageBuilder {
                 return CommitMessageFileSummary(path: change.path, status: status, addedLines: added, removedLines: removed)
             }
             if let patch = try? await service.summary(plan.scope == .staged ? .staged : .sinceHead).patch, !patch.isEmpty {
-                rawDiffParts.append(String(decoding: patch, as: UTF8.self))
+                let text = String(decoding: patch, as: UTF8.self)
+                rawDiffParts.append(text)
+                versions = CommitFileVersions.parse(patch: text)
             }
         }
 
@@ -283,12 +289,32 @@ public enum GitCommitMessageBuilder {
             }
         }
 
+        var notes: [CommitMessageNote] = []
+        // Amending takes in the last commit too, which the chats' changes aren't compared with.
+        if !amend, sessions.contains(where: { !$0.reviews.isEmpty }) {
+            let root = git.root.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+            let base = (chatFolder ?? git.root).resolvingSymlinksInPath().standardizedFileURL.path + "/"
+            let folder = base.hasPrefix(root) ? String(base.dropFirst(root.count)) : ""
+            let untracked = plan.scope == .all ? includedChanges.filter { $0.worktree == "?" }.map(\.path) : []
+            let tracked = versions
+            notes = await Task.detached(priority: .utility) {
+                let added = untracked.map { path in
+                    let url = git.root.appending(path: path, directoryHint: .notDirectory)
+                    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? .max
+                    let data = size <= RunSnapshotLimits.standard.maxFileBytes ? try? Data(contentsOf: url) : nil
+                    return CommitFileVersions(path: path, committed: .absent, current: data.map(CommitFileVersions.blob) ?? .unknown)
+                }
+                return CommitChatNotes.notes(for: tracked + added, in: sessions, folder: folder)
+            }.value
+        }
+
         let diffExcerpt = CommitDiffBudgeter.budget(rawDiffParts.joined(separator: "\n"), maxTotalChars: diffBudget)
         return CommitMessageRequest(
             branch: git.status.branch,
             files: files,
             diffExcerpt: diffExcerpt,
-            isAmend: amend
+            isAmend: amend,
+            notes: notes
         )
     }
 }

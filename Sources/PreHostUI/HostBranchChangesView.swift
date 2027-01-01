@@ -29,6 +29,9 @@ public final class HostBranchChanges: ObservableObject {
     @Published private var contents: [HostBranchPlace: [String: RunFileChange]] = [:]
     @Published private var omitted: [HostBranchPlace: [String: WorktreeChanges.Omission.Reason]] = [:]
     private var undoMessages: [CommitID: String] = [:]
+    /// Drafted messages, each for the files and chats it was written from.
+    @Published private var suggestions: [HostBranchPlace: (key: HostCommitDrafting.Key, message: String)] = [:]
+    @Published private var draftTasks: [HostBranchPlace: (key: HostCommitDrafting.Key, task: Task<Void, Never>)] = [:]
 
     public init() {}
 
@@ -43,6 +46,8 @@ public final class HostBranchChanges: ObservableObject {
         (contents, omitted, skipsHooks, signsOff, undoMessages) = ([:], [:], [], [], [:])
         (shownFiles, reads, readOrder) = ([:], [:], [])
         (leftOut, amends, amendPrefills) = ([:], [:], [:])
+        for draft in draftTasks.values { draft.task.cancel() }
+        (suggestions, draftTasks) = ([:], [:])
     }
 
     // MARK: Files opened by themselves
@@ -154,6 +159,75 @@ public final class HostBranchChanges: ObservableObject {
         }
     }
 
+    // MARK: Drafted messages
+
+    private func draftKey(_ place: HostBranchPlace, _ drafting: HostCommitDrafting) -> HostCommitDrafting.Key? {
+        lists[place].map { .init(baseline: $0.baseline, revision: $0.revision, leftOut: leavingOut(place), reviews: drafting.reviews) }
+    }
+
+    /// The message drafted for what the next commit has, unless it replaces one or a draft isn't wanted.
+    func suggestion(_ place: HostBranchPlace, at head: CommitID?, _ drafting: HostCommitDrafting?) -> String? {
+        guard let drafting, drafting.isAutomatic, amending(place, at: head) == nil, let draft = suggestions[place], draft.key == draftKey(place, drafting) else { return nil }
+        return draft.message
+    }
+
+    func isDrafting(_ place: HostBranchPlace) -> Bool { draftTasks[place] != nil }
+
+    /// Draft a message while the box is empty, from chats on this device only.
+    func draftIfNeeded(_ place: HostBranchPlace, at head: CommitID?, _ drafting: HostCommitDrafting) {
+        guard drafting.isAutomatic, !drafting.isWorking(in: place), GitCommit.isBlank(messages[place] ?? ""), amending(place, at: head) == nil,
+              let key = draftKey(place, drafting), suggestions[place]?.key != key, draftTasks[place]?.key != key else { return }
+        startDraft(place, key, drafting, fill: false) { nil }
+    }
+
+    /// Put a drafted message in the box. Without a chat behind the changes, it reads the largest ones from the host.
+    func draft(_ branch: String, at head: CommitID?, _ drafting: HostCommitDrafting, sync: HostBranchSync, root: URL, host: ExecutionHostProfile) {
+        let place = HostBranchPlace(host: host.id, branch: branch)
+        if let suggestion = suggestion(place, at: head, drafting) { return messages[place] = suggestion }
+        guard let key = draftKey(place, drafting), let list = lists[place] else { return }
+        dismissFailure(place)
+        let paths = Set(list.entries.filter { $0.omission == nil && !key.leftOut.contains($0.path) && $0.added + $0.removed <= 5000 }
+            .sorted { $0.added + $0.removed > $1.added + $1.removed }.prefix(6).map(\.path))
+        startDraft(place, key, drafting, fill: true) {
+            guard !paths.isEmpty else { return "" }
+            let result = try await sync.connected(root, host) { connection in
+                try await WorktreeChanges.collect { try await connection.review(branch: branch, after: $0 ?? .init(startOf: list.revision), paths: paths) }
+            }
+            guard let result else { return "" }
+            return await Task.detached(priority: .userInitiated) {
+                RunReview(host: result, afterMessageID: nil, reported: [], elsewhere: []).changes.map { change in
+                    (["diff --git a/\(change.path) b/\(change.path)"] + change.hunks.map(\.text)).joined(separator: "\n")
+                }.joined(separator: "\n")
+            }.value
+        }
+    }
+
+    /// `readDiff` is asked only when no chat explains the files. Nil there means no draft.
+    private func startDraft(_ place: HostBranchPlace, _ key: HostCommitDrafting.Key, _ drafting: HostCommitDrafting, fill: Bool,
+                            readDiff: @escaping @MainActor () async throws -> String?) {
+        guard let list = lists[place] else { return }
+        let entries = list.entries.filter { !key.leftOut.contains($0.path) }, typed = messages[place]
+        draftTasks[place]?.task.cancel()
+        draftTasks[place] = (key, Task {
+            defer { if !Task.isCancelled { draftTasks[place] = nil } }
+            let notes = await drafting.notes(for: entries)
+            do {
+                let diff = notes.isEmpty ? try await readDiff() : ""
+                guard let diff, !Task.isCancelled else { return }
+                let message = await drafting.provider.generateCommitMessage(CommitMessageRequest(
+                    branch: place.branch,
+                    files: entries.map { CommitMessageFileSummary(path: $0.path, status: $0.code, addedLines: $0.added, removedLines: $0.removed) },
+                    diffExcerpt: diff, notes: notes))
+                guard !Task.isCancelled else { return }
+                if let message {
+                    suggestions[place] = (key, message)
+                    // The files or the selection may have changed meanwhile.
+                    if fill, messages[place] == typed, draftKey(place, drafting) == key { messages[place] = message }
+                } else if fill { failures[place] = "Couldn’t generate a commit message." }
+            } catch { if fill, !Task.isCancelled { failures[place] = "Couldn’t generate a commit message. " + error.localizedDescription } }
+        })
+    }
+
     // MARK: What the next commit has
 
     /// Listed files that stay uncommitted.
@@ -223,6 +297,8 @@ public final class HostBranchChanges: ObservableObject {
                 // The next one may have been typed while hooks ran.
                 if messages[place] == typed { messages[place] = nil }
                 (leftOut[place], amends[place], amendPrefills[place]) = (nil, nil, nil)
+                draftTasks.removeValue(forKey: place)?.task.cancel()
+                suggestions[place] = nil
             } else {
                 failures[place] = HostBranchSync.stopped(result, on: host.name)
                 outputs[place] = result.output.isEmpty ? nil : TerminalText.plain(result.output)
@@ -649,7 +725,8 @@ private struct HostBranchSection: View {
 
     private var commitBox: some View {
         let written = isPicking ? (status.pickedMessage ?? "") : isMerging ? "Merge into \(branch)" : ""
-        let message = state.messages[place] ?? written, hasConflicts = status.conflicts?.isEmpty == false
+        let typed = state.messages[place] ?? written, suggested = isMerging ? nil : state.suggestion(place, at: status.head, context.drafting)
+        let message = GitCommit.isBlank(typed) ? suggested ?? typed : typed, hasConflicts = status.conflicts?.isEmpty == false
         let total = list?.count ?? entries.count, count = total - leftOut.count, isAmending = amending != nil
         let files = leftOut.isEmpty ? (count == 1 ? "1 file" : "\(count) files") : "\(count) of \(total) files"
         let target = "\(branch) on \(host.name)"
@@ -658,12 +735,15 @@ private struct HostBranchSection: View {
                      state.skipsHooks.contains(place) ? "Hooks skipped" : nil].compactMap { $0 }
         return CommitMessageBox(
             message: Binding(get: { state.messages[place] ?? written }, set: { state.messages[place] = $0 }),
+            draft: isMerging || isAmending ? nil : draft(suggested),
             buttonTitle: isAmending ? "Amend" : "Commit",
             isDisabled: isBusy || (count == 0 && !isMerging && !isAmending) || hasConflicts || list == nil || state.refreshing.contains(place) || GitCommit.isBlank(message), optionsDisabled: isBusy,
             hostBox: "branch \(host.id) \(branch)", shortcutEnabled: shortcutEnabled, identifier: "PreHostBranchCommit"
         ) {
             // ⌘Return can keep the action from when the button was enabled, so read the message now.
-            Task { await state.commit(branch, message: state.messages[place] ?? written, sync: sync, context: context, host: host) }
+            let typed = state.messages[place] ?? written
+            let message = GitCommit.isBlank(typed) && !isMerging ? state.suggestion(place, at: status.head, context.drafting) ?? typed : typed
+            Task { await state.commit(branch, message: message, sync: sync, context: context, host: host) }
         } leading: {
             EmptyView()
         } options: {
@@ -674,6 +754,28 @@ private struct HostBranchSection: View {
             Text(hasConflicts ? "Resolve the conflicts to commit."
                  : ([action] + notes).joined(separator: " · "))
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .task(id: DraftTrigger(revision: list?.revision, leftOut: leftOut, reviews: context.drafting?.reviews ?? [], isAutomatic: context.drafting?.isAutomatic == true,
+                               isWaiting: isMerging || isAmending || isCommitting || context.drafting?.isWorking(in: place) == true, isBlank: GitCommit.isBlank(typed))) {
+            if !isMerging, !isCommitting, let drafting = context.drafting, drafting.isAvailable { state.draftIfNeeded(place, at: status.head, drafting) }
+        }
+    }
+
+    private struct DraftTrigger: Equatable {
+        let revision: CommitID?
+        let leftOut: Set<String>
+        let reviews: [UUID]
+        let isAutomatic: Bool
+        let isWaiting: Bool
+        let isBlank: Bool
+    }
+
+    private func draft(_ suggested: String?) -> CommitMessageDraft? {
+        guard let drafting = context.drafting, drafting.isAvailable else { return nil }
+        let isDrafting = state.isDrafting(place)
+        return CommitMessageDraft(suggested: suggested, isBusy: isDrafting, unavailable: entries.count > leftOut.count ? nil : "No changes to summarize",
+                                  isDisabled: isBusy || state.refreshing.contains(place)) {
+            state.draft(branch, at: status.head, drafting, sync: sync, root: context.root, host: host)
         }
     }
 

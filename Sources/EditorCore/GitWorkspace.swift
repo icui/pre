@@ -274,10 +274,13 @@ public struct CommitSuggestionContextKey: Equatable, Sendable {
     public let untrackedLineStats: [String: GitLineStat]
     public let scope: CommitScope
     public let operation: GitOperation?
+    /// The chats' change cards. One arrives after the files it's about changed.
+    public let chatReviews: [UUID]
 
     public init(root: URL, oid: String, branch: String, changes: [GitChange],
                 stagedLineStats: [String: GitLineStat], unstagedLineStats: [String: GitLineStat],
-                untrackedLineStats: [String: GitLineStat], scope: CommitScope, operation: GitOperation?) {
+                untrackedLineStats: [String: GitLineStat], scope: CommitScope, operation: GitOperation?,
+                chatReviews: [UUID] = []) {
         self.root = root
         self.oid = oid
         self.branch = branch
@@ -287,5 +290,6 @@ public struct CommitSuggestionContextKey: Equatable, Sendable {
         self.untrackedLineStats = untrackedLineStats
         self.scope = scope
         self.operation = operation
+        self.chatReviews = chatReviews
     }
 }
