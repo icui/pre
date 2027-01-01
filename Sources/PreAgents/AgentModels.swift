@@ -9,14 +9,18 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
     public var description: String
     /// Thinking effort levels `--effort` accepts for this model, lowest first; empty when it has none.
     public var effortLevels: [String]
+    /// The CLI's own explanation of each level, by level; only Codex reports them.
+    public var effortDescriptions: [String: String]?
 
     public var id: String { value }
 
-    public init(value: String, displayName: String, description: String = "", effortLevels: [String] = []) {
+    public init(value: String, displayName: String, description: String = "", effortLevels: [String] = [],
+                effortDescriptions: [String: String]? = nil) {
         self.value = value
         self.displayName = displayName
         self.description = description
         self.effortLevels = effortLevels
+        self.effortDescriptions = effortDescriptions
     }
 
     /// The CLI's own default, sent as no `--model` at all.
@@ -34,6 +38,30 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
         case "xhigh": "Extra High"
         case "max": "Max"
         case let other?: other.capitalized
+        }
+    }
+
+    /// What a level does: the CLI's own text when it reports one, else the vendor's wording for it.
+    public func effortDescription(_ level: String?, provider: ChatProvider) -> String? {
+        guard let level else { return "Leaves the choice to \(provider.displayName)" }
+        if let reported = effortDescriptions?[level] { return reported }
+        // Claude Code 2.1.358's `/effort` text; its model list carries level names only.
+        if provider == .claude {
+            return switch level {
+            case "low": "Quick, straightforward implementation with minimal overhead"
+            case "medium": "Balanced approach with standard implementation and testing"
+            case "high": "Comprehensive implementation with extensive testing and documentation"
+            case "xhigh": "Deeper reasoning than high, just below maximum"
+            case "max": "Maximum capability with deepest reasoning"
+            default: nil
+            }
+        }
+        return switch level {
+        case "low": "Fast responses with lighter reasoning"
+        case "medium": "Balances speed and reasoning depth for everyday tasks"
+        case "high": "Greater reasoning depth for complex problems"
+        case "xhigh": "Extra high reasoning depth for complex problems"
+        default: nil
         }
     }
 
@@ -77,9 +105,16 @@ public struct AgentModelOption: Identifiable, Hashable, Codable, Sendable {
             guard let model = row as? [String: Any], model["visibility"] as? String == "list",
                   let slug = model["slug"] as? String, !slug.isEmpty, seen.insert(slug).inserted else { return nil }
             let levels = model["supported_reasoning_levels"] as? [[String: Any]] ?? []
+            let described = levels.compactMap { level -> (String, String)? in
+                guard let effort = level["effort"] as? String,
+                      let text = level["description"] as? String, !text.isEmpty else { return nil }
+                return (effort, text)
+            }
             return AgentModelOption(value: slug, displayName: model["display_name"] as? String ?? slug,
                                     description: model["description"] as? String ?? "",
-                                    effortLevels: levels.compactMap { $0["effort"] as? String })
+                                    effortLevels: levels.compactMap { $0["effort"] as? String },
+                                    effortDescriptions: described.isEmpty
+                                        ? nil : Dictionary(described, uniquingKeysWith: { first, _ in first }))
         }
     }
 

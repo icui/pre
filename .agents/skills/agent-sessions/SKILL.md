@@ -66,7 +66,7 @@ Before Send, describe the effective permissions in ordinary language (whether ed
 
 Codex chat uses `codex app-server` (below). `CodexExecEventParser` and its recordings remain for parser tests. Because `codex app-server` accepts `sandboxPolicy` and `approvalPolicy` on every `turn/start`, switching permission levels keeps the same Codex thread without discarding it. Codex describes `--add-dir` (and `sandboxPolicy.writableRoots`) as granting write access, so reference folders are passed via `developerInstructions` on `thread/start` / `thread/resume` instead (keeping them read-only in the OS sandbox, reopening the thread if reference folders change). Use filesystem evidence for change review because a shell command can edit a file without a separate file-change event.
 
-Codex 0.171.0 writes its model catalog to `$CODEX_HOME/models_cache.json` (default `~/.codex`). Use entries with visibility `list`, `slug` for --model, `display_name` for the label, and each model’s own `supported_reasoning_levels[].effort`. Reading this local cache requires no CLI launch; `AgentModelStore.refreshCodexCatalog` preserves the previous cached list if the file is absent or unreadable.
+Codex 0.171.0 writes its model catalog to `$CODEX_HOME/models_cache.json` (default `~/.codex`). Use entries with visibility `list`, `slug` for --model, `display_name` for the label, and each model’s own `supported_reasoning_levels[].effort` and `.description` (Claude Code and Antigravity report no per-level descriptions; `AgentModelOption.effortDescription` supplies text for them). Reading this local cache requires no CLI launch; `AgentModelStore.refreshCodexCatalog` preserves the previous cached list if the file is absent or unreadable.
 
 ## Antigravity chat adapter (`agy 1.5.16`)
 

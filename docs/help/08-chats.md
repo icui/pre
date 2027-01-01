@@ -173,6 +173,8 @@ When an agent asks you a question (multiple choice, checkboxes, or free text), t
 
 In the model picker, scroll to the end of the model list and choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available above the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically.
 
+Click the info button beside **Thinking effort** to see what each level does. Turn off a level's switch to remove its tab from all of that agent's chats. A chat already using a hidden level keeps the tab until you pick another one. **Default** always stays. When there are more tabs than fit, scroll the row sideways.
+
 Permissions are enforced per provider:
 
 - **Claude Code** runs **Plan** in plan mode with edit tools turned off; inspection commands run automatically and other commands ask for your approval. **Ask** uses manual approval mode, **Accept Edits** uses accept-edits mode, and **Auto** uses auto mode.

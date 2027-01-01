@@ -46,7 +46,7 @@ public enum AgentModelCatalogScope: Hashable, Sendable {
 }
 
 /// Remembers the models each agent CLI last reported—locally on this Mac and per execution host/profile—
-/// plus per-provider model visibility toggles, so Mac and iPad share the same picker behavior.
+/// plus per-provider model and effort level visibility toggles, so Mac and iPad share the same picker behavior.
 @MainActor
 public final class AgentModelStore: ObservableObject {
     public static let shared = AgentModelStore()
@@ -63,6 +63,7 @@ public final class AgentModelStore: ObservableObject {
 
     @Published private var catalogs: [CatalogKey: [AgentModelOption]] = [:]
     @Published private var hidden: [ChatProvider: Set<String>] = [:]
+    @Published private var hiddenEfforts: [ChatProvider: Set<String>] = [:]
     @Published private var refreshingHostKeys: Set<CatalogKey> = []
 
     /// Sticky toggle in the Review split button's menu: when on, runs the review inline and sends
@@ -98,6 +99,7 @@ public final class AgentModelStore: ObservableObject {
     private static let reviewInAutoKey = "PreReviewInAutoSendBack"
     private static let reviewInAutoApproveCommandsKey = "PreReviewInAutoApproveCommands"
     private static let reviewInRecentKey = "PreReviewInRecentModels"
+    private static let hiddenEffortsPrefix = "PreHiddenEffortLevels."
 
     private init() {
         reviewInAutoSendBack = UserDefaults.standard.bool(forKey: Self.reviewInAutoKey)
@@ -112,6 +114,7 @@ public final class AgentModelStore: ObservableObject {
         let decoder = JSONDecoder()
         for provider in ChatProvider.allCases {
             hidden[provider] = Set(defaults.stringArray(forKey: "PreHiddenModels." + provider.rawValue) ?? [])
+            hiddenEfforts[provider] = Set(defaults.stringArray(forKey: Self.hiddenEffortsPrefix + provider.rawValue) ?? [])
             if let data = defaults.data(forKey: AgentModelCatalogScope.local.storageKey(for: provider)),
                let models = try? decoder.decode([AgentModelOption].self, from: data) {
                 catalogs[CatalogKey(scope: .local, provider: provider)] = models
@@ -175,6 +178,17 @@ public final class AgentModelStore: ObservableObject {
         var values = hidden[provider] ?? []
         if shown { values.remove(model.value) } else { values.insert(model.value) }
         saveHidden(values, for: provider)
+    }
+
+    public func showsEffort(_ level: String, for provider: ChatProvider) -> Bool {
+        hiddenEfforts[provider]?.contains(level) != true
+    }
+
+    public func setEffortShown(_ shown: Bool, level: String, provider: ChatProvider) {
+        var values = hiddenEfforts[provider] ?? []
+        if shown { values.remove(level) } else { values.insert(level) }
+        hiddenEfforts[provider] = values
+        UserDefaults.standard.set(values.sorted(), forKey: Self.hiddenEffortsPrefix + provider.rawValue)
     }
 
     public func models(for provider: ChatProvider, scope: AgentModelCatalogScope = .local) -> [AgentModelOption] {
@@ -364,6 +378,7 @@ public struct ChatModelPopover: View {
 
     private final class PickerState: ObservableObject {
         @Published var configuring = false
+        @Published var showingEffortInfo = false
         @Published var listHeight: CGFloat = 0
         @Published var baseBottomBarHeight: CGFloat = 42
         @Published var effortHeight: CGFloat = 54
@@ -371,6 +386,8 @@ public struct ChatModelPopover: View {
 
     @StateObject private var state = PickerState()
 
+    /// Fits six effort tabs (Claude's levels) at their natural 432 points, plus the side padding.
+    private static let popoverWidth: CGFloat = 460
     private static let maxPopoverHeight: CGFloat = 500
     private static let topScrollMargin: CGFloat = 14
 
@@ -395,7 +412,10 @@ public struct ChatModelPopover: View {
     }
 
     public var body: some View {
-        let stops: [String?] = [nil] + current.effortLevels.map(Optional.some)
+        // The chat's own level keeps its tab while hidden, so the selection is never blank.
+        let stops: [String?] = [nil] + current.effortLevels
+            .filter { $0 == effort || store.showsEffort($0, for: session.provider) }
+            .map(Optional.some)
         let providers = visibleProviders
         let anyModelHasEffort = providers.contains { provider in
             models(for: provider).contains { !$0.effortLevels.isEmpty }
@@ -482,17 +502,27 @@ public struct ChatModelPopover: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if showEffort {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Thinking effort").font(.headline)
-                            Picker("Thinking effort", selection: Binding(get: { effort }, set: { onSelectEffort($0) })) {
-                                ForEach(stops, id: \.self) { level in
-                                    Text(Self.effortTabLabel(level))
-                                        .accessibilityLabel(AgentModelOption.effortLabel(level))
-                                        .tag(level)
+                            HStack(spacing: 6) {
+                                Text("Thinking effort").font(.headline)
+                                Button("About Thinking Effort", systemImage: "info.circle") {
+                                    state.showingEffortInfo.toggle()
                                 }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .foregroundStyle(.secondary)
+                                .help("What each level does, and which ones to show")
+                                .popover(isPresented: $state.showingEffortInfo) { effortInfo }
                             }
-                            .pickerStyle(.tabs)
-                            .buttonSizing(.flexible)
-                            .labelsHidden()
+                            // More tabs than this are wider than the popover and would push its contents out of view.
+                            if stops.count > 6 {
+                                let selected = stops.firstIndex(of: effort) ?? 0
+                                ScrollView(.horizontal) { effortTabs(stops).padding(.horizontal, 14) }
+                                    .scrollIndicators(.hidden)
+                                    .defaultScrollAnchor(selected < stops.count / 2 ? .leading : .trailing)
+                                    .padding(.horizontal, -14)
+                            } else {
+                                effortTabs(stops)
+                            }
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height + 14 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
                     }
@@ -508,8 +538,59 @@ public struct ChatModelPopover: View {
                 .padding(.vertical, 12)
             }
         }
-        .frame(width: 392)
+        .frame(width: Self.popoverWidth)
         .frame(minHeight: minPopoverHeight, maxHeight: Self.maxPopoverHeight)
+    }
+
+    private func effortTabs(_ stops: [String?]) -> some View {
+        Picker("Thinking effort", selection: Binding(get: { effort }, set: { onSelectEffort($0) })) {
+            ForEach(stops, id: \.self) { level in
+                Text(Self.effortTabLabel(level))
+                    .accessibilityLabel(AgentModelOption.effortLabel(level))
+                    .tag(level)
+            }
+        }
+        .pickerStyle(.tabs)
+        .buttonSizing(.flexible)
+        .labelsHidden()
+    }
+
+    /// Explains each level of the current model; the switches choose which ones get a tab.
+    private var effortInfo: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            effortInfoLabel(nil)
+            ForEach(current.effortLevels, id: \.self) { level in
+                Toggle(isOn: Binding(
+                    get: { store.showsEffort(level, for: session.provider) },
+                    set: { store.setEffortShown($0, level: level, provider: session.provider) })) {
+                    effortInfoLabel(level)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+            Divider()
+            Text("Levels you turn off are hidden for all \(session.provider.displayName) chats.")
+                .font(.caption)
+                .foregroundStyle(.paneSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: 300, alignment: .leading)
+        .padding(14)
+        .presentationCompactAdaptation(.popover)
+    }
+
+    private func effortInfoLabel(_ level: String?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(AgentModelOption.effortLabel(level)).fontWeight(.medium)
+            if let text = current.effortDescription(level, provider: session.provider) {
+                Text(text)
+                    .font(.caption)
+                    .foregroundStyle(.paneSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// Shortened where the full name would crowd the other tabs.

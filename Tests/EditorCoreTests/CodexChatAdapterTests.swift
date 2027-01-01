@@ -38,12 +38,13 @@ import Testing
         let cache = Data("""
         {"models":[
           {"slug":"internal","visibility":"hide"},
-          {"slug":"visible","display_name":"Visible","visibility":"list","supported_reasoning_levels":[{"effort":"high"}]},
+          {"slug":"visible","display_name":"Visible","visibility":"list","supported_reasoning_levels":[{"effort":"high","description":"Deep"}]},
           {"slug":"visible","visibility":"list"}
         ]}
         """.utf8)
         let choices = AgentModelOption.codexModels(from: cache)
-        #expect(choices == [AgentModelOption(value: "visible", displayName: "Visible", effortLevels: ["high"])])
+        #expect(choices == [AgentModelOption(value: "visible", displayName: "Visible", effortLevels: ["high"],
+                                             effortDescriptions: ["high": "Deep"])])
         let choice = try #require(choices.first)
         let adapter = CodexChatAdapter(workingDirectory: folder, sandbox: .dangerFullAccess, effort: "medium")
         var client = adapter.client(for: ChatTurnRequest(history: [], message: ChatDraft(text: "Hello"), permission: .acceptEdits,
