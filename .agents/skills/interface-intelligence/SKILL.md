@@ -72,6 +72,8 @@ Never put earlier commit subjects in the `generateCommitMessage` prompt, even la
 
 The instruction to cover the overall change across all files keeps subjects from describing one minor file, but AFM3 echoes it as "across multiple files". Keep the instruction: `CommitMessageValidator` drops that generic ending. Prompts that ask for the main behavior change removed the echo but picked a single file or an unrelated detail on large commits (replayed on 12 commits, 2026-12-24).
 
+Chat turns say what a change is for, which a truncated diff doesn't (replayed on 33 commits, 2026-12-31: diff-only subjects were mostly "Update X and Y"). `CommitChatNotes` matches turns to a commit by content: it follows each `RunReview`'s before/after text from the version being committed back to the last commit's, using the blob IDs in the patch's `index` lines or in `HostChangeList`. Don't match on `isReported` (agents that edit through Bash report nothing) or `isReviewed` (people set it by hand). Keep the reply, as requests are often just "Yes", and drop turns that touched under half as many of the files as the best match, which otherwise pull the subject off topic. With notes, 3,000 characters of diff are enough; a host's draft uses none.
+
 ## Chat titles
 
 `generateChatTitle` runs once per chat, after `finishRun` for its first turn (ended, failed or stopped), from `ChatSession.titleRequest`: the first message, the start of the reply, and the edited files. It is skipped for plan-step chats, and the result is dropped unless the title is still the first-line title (`hasFirstLineTitle`). It is applied after the sidebar hold ends. It is uncached because each chat asks once.

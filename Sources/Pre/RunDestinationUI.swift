@@ -58,6 +58,7 @@ extension WorkspaceWindowModel {
     func hostBranchContext(_ root: URL) -> HostBranchContext {
         HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch,
                           mergeBaseBranch: git?.baseRelation?.base, gitHost: runDestinationPreference.host.hostID,
+                          drafting: HostCommitDrafting(provider: intelligenceProvider, isAutomatic: autoGenerateCommitMessageEnabled, sessions: chats.sessions),
                           drafts: { [weak self] in Set(self?.unsavedDrafts(in: root).keys.map { $0 } ?? []) },
                           isBusy: { [weak self] in
             guard let self, git?.root == root else { return false }

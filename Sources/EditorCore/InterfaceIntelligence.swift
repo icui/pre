@@ -1092,17 +1092,21 @@ public struct CommitMessageRequest: Equatable, Hashable, Sendable {
     public let files: [CommitMessageFileSummary]
     public let diffExcerpt: String
     public let isAmend: Bool
+    /// The chat turns behind the changes, for what they're meant to do.
+    public let notes: [CommitMessageNote]
 
     public init(
         branch: String? = nil,
         files: [CommitMessageFileSummary],
         diffExcerpt: String,
-        isAmend: Bool = false
+        isAmend: Bool = false,
+        notes: [CommitMessageNote] = []
     ) {
         self.branch = branch
         self.files = files
         self.diffExcerpt = diffExcerpt
         self.isAmend = isAmend
+        self.notes = notes
     }
 
     public var cacheKey: String {
@@ -1113,6 +1117,7 @@ public struct CommitMessageRequest: Equatable, Hashable, Sendable {
         for file in files {
             parts.append("\(file.status):\(file.path):+\(file.addedLines)-\(file.removedLines)")
         }
+        for note in notes { parts.append("asked \(note.asked ?? "-") reported \(note.reported ?? "-")") }
         parts.append(diffExcerpt)
         return parts.joined(separator: "\n")
     }

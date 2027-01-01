@@ -106,7 +106,11 @@ Branch Changes works the same on iPad, except that Pre doesn't read pull request
 
 ## Drafted commit messages
 
-When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes (on this device, not [on a host](#changes-on-a-host)) and shows it as gray placeholder text on Mac and iPad. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Choosing **Amend Last Commit** in the menu beside **Commit** fills the field with the last commit's message instead and doesn't draft a new one; turning it off brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
+When On-Device Intelligence is available and **Auto-Generate Commit Message** is enabled in Settings, Pre drafts a commit message from the included changes and the chats that made them, and shows it as gray placeholder text on Mac and iPad. Click **Commit** with an empty field to use that suggestion, or click the sparkle button beside the commit options menu to insert it as editable text (or draft one on demand when auto-generation is off). Choosing **Amend Last Commit** in the menu beside **Commit** fills the field with the last commit's message instead and doesn't draft a new one; turning it off brings the earlier suggestion back. Switching branches, or anything else that changes the latest commit, turns **Amend** off; a message you edited stays. Pre never commits automatically.
+
+The model runs on your device. It reads what you asked and the start of the reply in up to three chat turns whose edits are in the commit. Turns that were already committed or undone are left out. Changes no chat made are described from the diff alone.
+
+For [changes on a host](#changes-on-a-host), the draft uses the chats on this device and the list of files. If no chat made the changes, nothing is drafted until you click the sparkle button, which reads the largest changed files from the host.
 
 ## Branches and remotes
 

@@ -10,7 +10,7 @@ Pre uses Apple’s Foundation Model (AFM) locally on your Mac to suggest actions
 | **Context suggestions** | Chat `+` Context picker | Ranks existing files, problems, or results matching your draft |
 | **Chat titles** | Sidebar chat row | Replaces first-line title with a short summary after turn 1 |
 | **Terminal titles** | Past Terminals and chat Context picker | Labels a finished terminal from its recent commands |
-| **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the current diff |
+| **Commit messages** | **Changes** commit box | Pre-drafts a commit message from the changes and the chats that made them |
 
 ## Preview an action
 
@@ -55,4 +55,4 @@ A new chat starts titled with the first line of your message. After the agent’
 
 ## Draft a commit message
 
-In **Changes** (on Mac and iPad), when **Auto-Generate Commit Message** is on (the default), AFM drafts a commit message from the files and diffs in the current commit scope and shows it as gray placeholder text. Pre also pre-drafts silently after an agent finishes editing files, discarding the draft if files or commit scope change. Click **Commit** with an empty box to accept it, or click the sparkle button to insert it as editable text (or draft one on demand when auto-generation is off). Typing in the box always keeps your text.
+In **Changes** (on Mac and iPad), when **Auto-Generate Commit Message** is on (the default), AFM drafts a commit message from the files and diffs in the current commit scope, and from the chats that made those changes, and shows it as gray placeholder text. Pre also pre-drafts silently after an agent finishes editing files, discarding the draft if files or commit scope change. Click **Commit** with an empty box to accept it, or click the sparkle button to insert it as editable text (or draft one on demand when auto-generation is off). Typing in the box always keeps your text.

@@ -563,7 +563,7 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
         review.runEndMessageIDs.compactMap(finalReply(endingAt:))
     }
 
-    private func finalReply(endingAt end: UUID) -> String? {
+    func finalReply(endingAt end: UUID) -> String? {
         guard let endIndex = messages.firstIndex(where: { $0.id == end }) else { return nil }
         for message in messages[...endIndex].reversed() {
             if message.role == .user { return nil }

@@ -37,6 +37,8 @@ public struct HostBranchContext {
     let mergeBaseBranch: String?
     /// The host chosen for this workspace, where its commits are made. Nil when that's this device.
     let gitHost: UUID?
+    /// What drafts commit messages for a host's files, if anything does.
+    let drafting: HostCommitDrafting?
     /// Files with unsaved edits, by repository-relative path.
     let drafts: () -> Set<String>
     /// Runs a write that moves a branch or files here, and then shows the result.
@@ -46,13 +48,14 @@ public struct HostBranchContext {
     /// Another checkout on this device that has the branch, if any.
     let holder: (_ branch: String) -> HostBranchContext?
 
-    public init(root: URL, service: any GitService, defaultBranch: String? = nil, mergeBaseBranch: String? = nil, gitHost: UUID? = nil, drafts: @escaping () -> Set<String> = { [] },
+    public init(root: URL, service: any GitService, defaultBranch: String? = nil, mergeBaseBranch: String? = nil, gitHost: UUID? = nil, drafting: HostCommitDrafting? = nil, drafts: @escaping () -> Set<String> = { [] },
                 isBusy: @escaping () -> Bool = { false }, holder: @escaping (_ branch: String) -> HostBranchContext? = { _ in nil }, changeCheckout: CheckoutChange? = nil) {
         self.root = root
         self.service = service
         self.defaultBranch = defaultBranch
         self.mergeBaseBranch = mergeBaseBranch
         self.gitHost = gitHost
+        self.drafting = drafting
         self.drafts = drafts
         self.isBusy = isBusy
         self.holder = holder
