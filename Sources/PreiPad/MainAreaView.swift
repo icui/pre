@@ -625,8 +625,8 @@ private struct DividerHandle: View {
     }
 }
 
-/// Horizontal swipe on a pane or popup header with live rubber-band resistance and spring-back
-/// on cancel. Leave body drags to text selection and native scroll views.
+/// Horizontal swipe on a pane or popup header, by finger or with two fingers on a trackpad, with
+/// live rubber-band resistance and spring-back on cancel. Leave body drags to text selection and native scroll views.
 private struct HeaderSwipe: ViewModifier {
     @EnvironmentObject private var model: IPadModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -642,38 +642,49 @@ private struct HeaderSwipe: ViewModifier {
     func body(content: Content) -> some View {
         content.simultaneousGesture(DragGesture(minimumDistance: 6)
             .updating($active) { _, active, _ in active = true }
-            .onChanged { value in
-                guard !fired, model.draggingEntryID == nil else { return }
-                tracker.move(dx: value.translation.width - tracker.travelX,
-                             dy: value.translation.height - tracker.travelY)
-                if let action = target?.action(for: tracker, releasing: false) {
-                    fired = true
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    fire(action)
-                } else if tracker.axis == .horizontal {
-                    offsetX = dampedOffset(for: tracker.travelX)
-                }
-            }
-            .onEnded { _ in
-                if !fired, model.draggingEntryID == nil,
-                   let action = target?.action(for: tracker, releasing: true) {
-                    fired = true
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    fire(action)
-                } else {
-                    springBack()
-                }
-            })
+            .onChanged { move(to: $0.translation) }
+            .onEnded { _ in release() })
             .onChange(of: active) {
-                if !active {
-                    tracker = SwipeTracker()
-                    fired = false
-                    if offsetX != 0 { springBack() }
-                }
+                if !active { reset() }
             }
+            .gesture(HeaderScrollGesture(
+                onMove: { move(to: CGSize(width: $0.x, height: $0.y)) },
+                onEnd: { lifted in
+                    if lifted { release() }
+                    reset()
+                }
+            ))
     }
 
+    private func move(to translation: CGSize) {
+        guard !fired, model.draggingEntryID == nil else { return }
+        tracker.move(dx: translation.width - tracker.travelX, dy: translation.height - tracker.travelY)
+        if let action = target?.action(for: tracker, releasing: false) {
+            fire(action)
+        } else if tracker.axis == .horizontal {
+            offsetX = dampedOffset(for: tracker.travelX)
+        }
+    }
+
+    private func release() {
+        if !fired, model.draggingEntryID == nil, let action = target?.action(for: tracker, releasing: true) {
+            fire(action)
+        } else {
+            springBack()
+        }
+    }
+
+    private func reset() {
+        tracker = SwipeTracker()
+        fired = false
+        if offsetX != 0 { springBack() }
+    }
+
+    /// Once per swipe: the card changes role under the fingers, so the rest of the travel must not
+    /// act on its new one.
     private func fire(_ action: CardSwipeTarget.Action) {
+        fired = true
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         model.cards.swipeOffset = reduceMotion ? 0 : offsetX
         offsetX = 0
         perform(action)
@@ -694,6 +705,30 @@ private struct HeaderSwipe: ViewModifier {
     private func springBack() {
         withAnimation(reduceMotion ? nil : Motion.spring) {
             offsetX = 0
+        }
+    }
+}
+
+/// Two-finger trackpad scrolling over a header. Finger touches stay with `HeaderSwipe`'s drag.
+private struct HeaderScrollGesture: UIGestureRecognizerRepresentable {
+    let onMove: (CGPoint) -> Void
+    /// False when the system cancelled the swipe.
+    let onEnd: (_ lifted: Bool) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.allowedTouchTypes = []
+        recognizer.allowedScrollTypesMask = .continuous
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        switch recognizer.state {
+        // The window doesn't move with the card, which follows the swipe.
+        case .began, .changed: onMove(recognizer.translation(in: nil))
+        case .ended: onEnd(true)
+        case .cancelled, .failed: onEnd(false)
+        default: break
         }
     }
 }
