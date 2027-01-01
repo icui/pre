@@ -356,12 +356,44 @@ enum PresentationProbe {
         check("terminal shortcuts", key(.clearTerminal) == "cmd+k" && key(.clearTerminalScrollback) == "cmd+opt+k"
               && key(.newTerminal) == "cmd+n" && key(.showTerminal) == "cmd+j" && key(.newChat) == nil && answers("`", .control),
               "clear=\(key(.clearTerminal) ?? "-") new=\(key(.newTerminal) ?? "-") show=\(key(.showTerminal) ?? "-") chat=\(key(.newChat) ?? "-") ctrl+`=\(answers("`", .control))")
+        // A popup's close button answers Esc, except where a terminal takes it.
+        func popupTakesEscape() -> Bool {
+            var controller = window?.rootViewController
+            while let next = controller?.presentedViewController { controller = next }
+            return (controller?.keyCommands ?? []).contains { $0.input == UIKeyCommand.inputEscape }
+        }
+        let terminalKeepsEscape = model.area.popup?.entry == session.id && !popupTakesEscape()
+        model.showPopup(.settings())
+        await wait(600)
+        let settingsTakes = popupTakesEscape()
+        model.closePopup()
+        await wait(600)
+        check("Esc in popups", terminalKeepsEscape && settingsTakes, "terminal keeps=\(terminalKeepsEscape) settings closes=\(settingsTakes)")
+        check("Option types characters", !terminal.optionAsMetaKey)
         model.perform(.clearTerminal)
         await wait(200)
         check("Clear Screen", !String(decoding: terminal.getTerminal().getBufferAsData(), as: UTF8.self).contains("line"))
         model.closePopup()
         await wait(600)
         model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false), asPopup: false)
+        await wait(600)
+        check("file and pane shortcuts", key(.newFile) == "cmd+n" && key(.newFolder) == "cmd+shift+n" && key(.openFolder) == "cmd+shift+o"
+              && key(.closeOtherPanes) == "cmd+opt+w" && key(.showProblems) == "cmd+shift+m")
+        model.perform(.newFile)
+        check("New File beside the file", model.fileAction == .file && model.actionURL.map(FileNode.canonical) == FileNode.canonical(root),
+              "at \(model.actionURL?.path ?? "-")")
+        model.fileAction = nil
+        await wait(600)
+        let paneBefore = model.area.layout
+        model.perform(.newFile, asPopup: true)
+        model.fileAction = nil
+        model.actionName = "probe-\(UUID().uuidString).txt"
+        let created = model.actionURL?.appending(path: model.actionName)
+        model.apply(.file)
+        await wait(1000)
+        check("New File as a popup", model.area.popup?.entry == created.map { model.entry(for: $0, isDirectory: false).id } && model.area.layout == paneBefore)
+        model.closePopup()
+        if let created { try? FileManager.default.removeItem(at: created) }
         await wait(600)
         let before = model.area.activeEntry
         let chatKey = key(.newChat)

@@ -1137,6 +1137,8 @@ private struct PaneHeader: View {
     @ViewBuilder private var cardControls: some View {
         PaneHeaderCardControls(
             isPopup: isPopup,
+            // Also for a popup under a terminal's, whose button would close the one on top.
+            closesOnEscape: !model.terminalTakesEscape,
             shows: model.showsPaneHeaderItem,
             minimize: pane.map { pane in { model.minimizePane(pane) } },
             expand: isPopup ? { model.expandPopup() } : nil,

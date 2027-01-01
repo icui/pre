@@ -44,7 +44,7 @@ private struct IPadSettingsContent: View {
             SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys()),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings([SettingKey.editorLineNumbers.rawValue] + DiffSettingsSection.keys)),
-            SettingsCategory(.keyboard) { query in
+            SettingsCategory(.keyboard, settings: settings([SettingKey.terminalOptionAsMeta.rawValue])) { query in
                 KeyboardShortcutsSections.matchCount(query.text, value: keybindings, commands: IPadModel.shortcutCommands)
             },
             SettingsCategory(.hosts, keywords: Self.hostsKeywords),
@@ -167,6 +167,11 @@ private struct IPadSettingsContent: View {
                 Text("SSH remotes sign in with the same key as hosts. It’s in Hosts.")
             }
         case .keyboard:
+            if context.matches(.terminalOptionAsMeta) {
+                Section("Terminal") {
+                    SettingSwitchRow(.terminalOptionAsMeta, context: context)
+                }
+            }
             KeyboardShortcutsSections(value: keybindings, commands: IPadModel.shortcutCommands, scopes: IPadModel.shortcutScopes,
                                       query: context.query.text, capture: { [model] _, isOn in model.isRecordingShortcut = isOn },
                                       edit: { change in

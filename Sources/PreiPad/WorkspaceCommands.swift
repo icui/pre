@@ -329,7 +329,7 @@ struct CommandPalette: View {
         switch result {
         case .entry(let entry): entry.id == SmartEntry.terminalLauncherID
         case .command(let command):
-            [.save, .newTerminal, .newTerminalWithOptions, .showTerminal].contains(command) || PlanModel.menuGroups.joined().contains(command)
+            [.save, .newTerminal, .newTerminalWithOptions, .showTerminal, .newFile, .newFolder, .openFolder, .closeOtherPanes].contains(command) || PlanModel.menuGroups.joined().contains(command)
         case .task, .project: true
         }
     }

@@ -35,14 +35,17 @@ public struct PaneHeaderButton: View {
 /// Minimize or expand, then Close, at the trailing end of a pane or popup header.
 public struct PaneHeaderCardControls: View {
     let isPopup: Bool
+    let closesOnEscape: Bool
     let shows: (PaneHeaderItem) -> Bool
     let minimize: (() -> Void)?
     let expand: (() -> Void)?
     let close: () -> Void
 
-    public init(isPopup: Bool, shows: @escaping (PaneHeaderItem) -> Bool, minimize: (() -> Void)?,
+    /// `closesOnEscape` is false while something in the popup, such as a terminal, takes Esc itself.
+    public init(isPopup: Bool, closesOnEscape: Bool = true, shows: @escaping (PaneHeaderItem) -> Bool, minimize: (() -> Void)?,
                 expand: (() -> Void)?, close: @escaping () -> Void) {
         self.isPopup = isPopup
+        self.closesOnEscape = closesOnEscape
         self.shows = shows
         self.minimize = minimize
         self.expand = expand
@@ -57,7 +60,7 @@ public struct PaneHeaderCardControls: View {
             PaneHeaderButton(PaneHeaderItem.expand.title, systemImage: "arrow.up.left.and.arrow.down.right", action: expand)
         }
         PaneHeaderButton(isPopup ? "Close Popup" : "Close Pane", systemImage: "xmark", action: close)
-            .keyboardShortcut(isPopup ? .cancelAction : nil)
+            .keyboardShortcut(isPopup && closesOnEscape ? .cancelAction : nil)
     }
 }
 

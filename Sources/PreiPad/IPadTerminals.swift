@@ -370,6 +370,7 @@ extension IPadModel {
     private func connect(_ session: TerminalSession, to remote: RemoteTerminal) -> IPadTerminal {
         let id = session.id
         let terminal = IPadTerminal(remote, title: session.title)
+        terminal.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         terminal.onUserInput = { [weak self] in
             guard let self, let pane = self.area.layout.pane(containing: id) else { return }
             self.commitProvisional(pane)
@@ -463,6 +464,11 @@ extension IPadModel {
     /// The terminal in the focused pane or popup, unless it's only a transcript or couldn't be opened.
     var focusedTerminalID: SmartEntry.ID? {
         area.activeEntry.flatMap { terminals.session($0) }.flatMap { $0.starting?.failure == nil ? $0.id : nil }
+    }
+
+    /// Esc goes to the shell, as on the Mac, once there is one.
+    var terminalTakesEscape: Bool {
+        focusedTerminalID.flatMap { terminals.session($0) }.map { $0.starting == nil } ?? false
     }
 
     /// From a terminal popup the new shell takes its place, as on the Mac.

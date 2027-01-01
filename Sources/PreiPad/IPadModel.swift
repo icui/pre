@@ -86,6 +86,7 @@ final class IPadModel: ObservableObject {
     @Published private(set) var settings: ResolvedSettings {
         didSet {
             commandRegistry = Self.commandRegistry(settings)
+            for terminal in hostTerminals.values { terminal.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta) }
             noteChatActivity()
         }
     }
@@ -989,8 +990,9 @@ final class IPadModel: ObservableObject {
         openFolder(pre)
     }
 
-    func showProblems() {
-        openFromView(.problems(count: problems.totalCount))
+    func showProblems(asPopup: Bool? = nil) {
+        let entry = SmartEntry.problems(count: problems.totalCount)
+        if let asPopup { open(entry, asPopup: asPopup) } else { openFromView(entry) }
     }
 
     func showCommitHistory(filePath: String? = nil) {
@@ -1625,6 +1627,7 @@ final class IPadModel: ObservableObject {
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
         .resetSplitSizes, .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .clearTerminal, .clearTerminalScrollback,
+        .newFile, .newFolder, .openFolder, .closeOtherPanes, .showProblems,
         .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
 
@@ -1636,7 +1639,7 @@ final class IPadModel: ObservableObject {
         let layout = area.layout
         switch command {
         case .home: return workspace == nil
-        case .settings, .unifiedInput, .userGuide: return true
+        case .settings, .unifiedInput, .userGuide, .openFolder: return true
         case .togglePreview:
             if let file = area.activeEntry.flatMap({ SmartEntry.HostFile($0) }) { return canPreviewText(URL(filePath: file.path)) }
             return activeURL.map { canPreview($0) } ?? false
@@ -1644,11 +1647,12 @@ final class IPadModel: ObservableObject {
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
             return buffers[url]?.isEdited == true && buffers[url]?.canWrite == true
         case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
-        case .closeSplit: return layout.focusedPane != nil && layout.slots.count > 1
+        case .closeSplit, .closeOtherPanes: return layout.focusedPane != nil && layout.slots.count > 1
         case .expandPopup: return area.popup != nil && !area.isLaunchingPopup
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory: return workspace != nil
+        case .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory,
+             .newFile, .newFolder, .showProblems: return workspace != nil
         case .clearTerminal, .clearTerminalScrollback: return focusedTerminalID != nil
         case .nextUnread: return nextUnreadEntry != nil
         default: return plan.commandContext.allows(command)
@@ -1672,6 +1676,7 @@ final class IPadModel: ObservableObject {
             if area.popup != nil { closePopup() } else if let pane = area.layout.focusedPane { requestClose(pane) }
         case .closeSplit:
             if let pane = area.layout.focusedPane { requestClose(pane, collapseSlot: true) }
+        case .closeOtherPanes: closeOtherPanes()
         case .expandPopup: expandPopup()
         case .splitRight: split(.right)
         case .splitLeft: split(.left)
@@ -1687,6 +1692,10 @@ final class IPadModel: ObservableObject {
         case .showTerminal: showTerminal(asPopup: asPopup)
         case .clearTerminal: if let id = focusedTerminalID { clearTerminalScreen(id) }
         case .clearTerminalScrollback: if let id = focusedTerminalID { clearTerminalScrollback(id) }
+        case .newFile: if let folder = newItemFolder { begin(.file, at: folder, asPopup: asPopup) }
+        case .newFolder: if let folder = newItemFolder { begin(.folder, at: folder) }
+        case .openFolder: beginChoosingFolder()
+        case .showProblems: showProblems(asPopup: asPopup)
         case .findInFiles: open(.find(), asPopup: asPopup)
         case .showHistory: showHistory(asPopup: asPopup)
         case .settings: open(.settings(), asPopup: asPopup)
@@ -1826,10 +1835,20 @@ final class IPadModel: ObservableObject {
 
     @Published var fileAction: ProjectFileAction?
     var actionURL: URL?
+    /// The placement a New File shortcut asks for; nil uses the default.
+    private var actionAsPopup: Bool?
     @Published var actionName = ""
 
-    func begin(_ action: ProjectFileAction, at url: URL) {
+    /// Where New File and New Folder create: the focused folder, beside the focused file, or in the project's folder.
+    private var newItemFolder: URL? {
+        guard let root = workspace?.root else { return nil }
+        guard let entry = area.activeEntry.flatMap(entry(id:)), let url = entry.url, canMutateFileItem(url) else { return root }
+        return entry.kind.showsExplorer ? url : entry.kind == .file ? url.deletingLastPathComponent() : root
+    }
+
+    func begin(_ action: ProjectFileAction, at url: URL, asPopup: Bool? = nil) {
         actionURL = url
+        actionAsPopup = asPopup
         actionName = action == .rename ? url.lastPathComponent : ""
         if action == .duplicate { apply(action) }
         else { fileAction = action }
@@ -1837,7 +1856,7 @@ final class IPadModel: ObservableObject {
 
     func apply(_ action: ProjectFileAction) {
         guard let url = actionURL, let workspace else { return }
-        let name = actionName
+        let name = actionName, asPopup = actionAsPopup
         if action == .trash, buffers.contains(where: { DiskChanges.url($0.key, isAtOrUnder: url) && $0.value.isEdited }) {
             message = "Save your edits before moving this item to the Trash."
             return
@@ -1866,7 +1885,10 @@ final class IPadModel: ObservableObject {
                     }
                 }
                 refreshContents()
-                if action == .file { openFromView(entry(for: destination, isDirectory: false)) }
+                if action == .file {
+                    let entry = entry(for: destination, isDirectory: false)
+                    if let asPopup { open(entry, asPopup: asPopup) } else { openFromView(entry) }
+                }
             } catch { message = error.localizedDescription }
         }
     }

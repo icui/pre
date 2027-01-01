@@ -12,7 +12,7 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
 
-On iPad with a hardware keyboard, the same shortcuts work. The commands are in the **View** menu, and **Clear Screen** and **Clear Scrollback** (`⌥⌘K`) are in **Edit**. New terminals open on the project’s host.
+On iPad with a hardware keyboard, the same shortcuts work. The commands are in the **View** menu, and **Clear Screen** and **Clear Scrollback** (`⌥⌘K`) are in **Edit**. New terminals open on the project’s host. **Esc** goes to the shell, also in a popup; close the popup with `⌘W`. To send Option as Meta instead of typing characters such as ü, turn on **Settings → Keyboard → Use Option as Meta in Terminals**.
 
 In a terminal popup, **New Terminal** opens the shell in the same popup. Any previous shell stays available in the sidebar.
 

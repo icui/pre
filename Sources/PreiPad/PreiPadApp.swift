@@ -239,10 +239,14 @@ struct IPadCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Window") { openWindow(id: ProjectWindow.sceneID) }
                 .keyboardShortcut(newWindowShortcut)
+            button(.newFile)
+            button(.newFolder)
+            button(.openFolder)
         }
         CommandGroup(replacing: .saveItem) {
             button(.save)
             button(.close)
+            button(.closeOtherPanes)
         }
         CommandGroup(after: .pasteboard) {
             Divider()
@@ -256,6 +260,7 @@ struct IPadCommands: Commands {
             button(.newTerminal)
             button(.newTerminalWithOptions)
             button(.showTerminal)
+            button(.showProblems)
             button(.nextUnread)
             button(.unifiedInput)
             button(.findInFiles)
