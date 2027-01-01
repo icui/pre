@@ -23,6 +23,18 @@ extension IPadModel: FindInFilesHost {
         return FindInFilesTools(changedPaths: Set(git?.status.changes.map(\.path) ?? []))
     }
 
+    /// A short single-line selection in the active file, or in the focused pane's file, which ⇧⌘F
+    /// searches for, as on the Mac. Nil when Find is already active.
+    var selectionForFindInFiles: String? {
+        guard area.activeEntry != SmartEntry.findID else { return nil }
+        for case let id? in [area.activeEntry, area.layout.focusedEntry] where entry(id: id)?.kind == .file {
+            guard let selected = (findControllers[id] as? TextFindController)?.selectedSingleLineText,
+                  selected.utf16.count <= 200 else { return nil }
+            return selected
+        }
+        return nil
+    }
+
     func openSearchMatch(_ file: SearchFileResult, match: SearchMatch, placement: LinkPlacement = .automatic) {
         let url = file.fileURL
         findInFiles.selectedMatchID = findInFiles.matchRowID(file: file, match: match)

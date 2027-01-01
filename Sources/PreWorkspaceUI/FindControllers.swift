@@ -92,7 +92,8 @@ public final class TextFindController: ObservableObject, FindBarController {
         }
     }
 
-    private var selectedSingleLineText: String? {
+    /// The selection when it is within one line, such as to start a search with.
+    public var selectedSingleLineText: String? {
         guard let text = selectedText else { return nil }
         return text.contains("\n") || text.contains("\r") ? nil : text
     }

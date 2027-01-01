@@ -1717,6 +1717,10 @@ final class IPadModel: ObservableObject {
         case .findPrevious: activeFind?.findPrevious()
         case .findSelection: activeFind?.useSelectionForFind()
         case .findInFiles:
+            if let selected = selectionForFindInFiles, selected != findInFiles.queryText {
+                findInFiles.queryText = selected
+                findInFiles.scheduleSearch(in: self, immediate: true)
+            }
             open(.find(), asPopup: asPopup)
             findInFiles.focusRequest += 1
         case .showHistory: showHistory(asPopup: asPopup)

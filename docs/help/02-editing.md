@@ -78,7 +78,7 @@ Press **⌘F** to search within the active pane — code files, file diffs, chat
 
 On iPad, the same find bar works in the same kinds of panes, with the same keys on a hardware keyboard. Without one, touch and hold the pane's title and choose **Find in Page…**, or open the command palette and choose **Find in Page** or **Find and Replace**. In a narrow pane, the case, whole word and regex options move into one menu in the find bar. In a very narrow pane, on the Mac too, the controls move below the search field.
 
-Press **⇧⌘F** to open **Find in Files** and search across the workspace:
+Press **⇧⌘F** to open **Find in Files** and search across the workspace. If you have text selected on one line of a file, it searches for that text.
 
 1. Enter a query (literal text or regex) and use **Aa** (case), **ab** (whole word), **.*** (regex), or **ƒ** (symbol declarations only).
 2. Open the filter bar to narrow results by **Scope** (**All Files**, **Code**, **Tests**, **Docs**), include/exclude globs (such as `Sources/**/*.swift` or `Tests/**`), and **Respect .gitignore**. In a Git repository, turn on **Changed Files Only** to search only files with uncommitted changes, including new files. It searches each file in full, not just the changed lines.
