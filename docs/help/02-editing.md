@@ -78,10 +78,10 @@ Press **⌘F** to search within the active pane — code files, file diffs, chat
 
 On iPad, the same find bar works in the same kinds of panes, with the same keys on a hardware keyboard. Without one, touch and hold the pane's title and choose **Find in Page…**, or open the command palette and choose **Find in Page** or **Find and Replace**. In a narrow pane, the case, whole word and regex options move into one menu in the find bar. In a very narrow pane, on the Mac too, the controls move below the search field.
 
-Press **⇧⌘F** to open **Find in Files** and search across the workspace:
+Press **⇧⌘F** to open **Find in Files** and search across the workspace. If you have text selected on one line of a file, it searches for that text.
 
 1. Enter a query (literal text or regex) and use **Aa** (case), **ab** (whole word), **.*** (regex), or **ƒ** (symbol declarations only).
-2. Open the filter bar to narrow results by **Scope** (**All Files**, **Code**, **Tests**, **Docs**), **Git** (**All Files**, **Modified in Git**, **Recently Changed**), include/exclude globs (such as `Sources/**/*.swift` or `Tests/**`), and **Respect .gitignore**. The Git filters only match files in Git repositories, so folders outside Git return no results while one is selected.
+2. Open the filter bar to narrow results by **Scope** (**All Files**, **Code**, **Tests**, **Docs**), include/exclude globs (such as `Sources/**/*.swift` or `Tests/**`), and **Respect .gitignore**. In a Git repository, turn on **Changed Files Only** to search only files with uncommitted changes, including new files. It searches each file in full, not just the changed lines.
 3. Click any result to open that file and line as a popup, **⌥-click** to open it in a pane, or **⌘-click** to open it in a split to the right. If Find is in a pane and the file is already in another pane, a click goes to that pane. Right-click a result for more, such as **Add to Chat**.
 4. If a plain (non-regex) search finds nothing and a word of five or more letters looks like a misspelled name from your workspace, **No Results** offers **Search for “…”** with the corrected spelling, but only when that spelling has matches with your current options and filters. For example, `TaskDefinitoin` offers `TaskDefinition`. Click it to search again. This works without the on-device model.
 5. To compare a tracked file with its last committed version, choose **Git → Compare with Last Commit**.

@@ -3,145 +3,56 @@ import EditorCore
 import PreWorkspaceUI
 import SwiftUI
 
-/// Per-window state for the Find in Files smart entry (`⇧⌘F`), including streaming results,
-/// cancellation, filter options, keyboard selection, and Step 16 AFM3 hooks.
+/// The Mac's Find in Files state: the shared search plus searches the on-device model proposes.
 @MainActor
-final class WorkspaceFindState: ObservableObject {
-    @Published var queryText: String = ""
-    @Published var isCaseSensitive: Bool = false
-    @Published var isWholeWord: Bool = false
-    @Published var isRegex: Bool = false
-    @Published var symbolsOnly: Bool = false
-    @Published var contentScope: SearchContentScope = .all
-    @Published var gitScope: SearchGitScope = .all
-    @Published var includeGlobsText: String = ""
-    @Published var excludeGlobsText: String = ""
-    @Published var respectGitignore: Bool = true
-    @Published var showFilters: Bool = false
-
-    @Published private(set) var results: [SearchFileResult] = []
-    @Published private(set) var isSearching: Bool = false
-    @Published private(set) var filesScanned: Int = 0
-    @Published private(set) var summary: SearchSummary?
-    @Published private(set) var errorMessage: String?
-    /// A corrected query offered when a plain search finds nothing (`TaskDefinitoin` → `TaskDefinition`).
-    @Published private(set) var spellingSuggestion: String?
-    @Published var collapsedFiles: Set<URL> = []
-    @Published var selectedMatchID: String?
-    /// Bumped by `⇧⌘F` so `FindSearchField` takes focus and selects its text.
-    @Published var focusRequest: Int = 0
-
-    // MARK: - Step 16/25 AFM3 Hooks (omitted in UI when nil/empty)
-    /// Optional structured search plan proposed by AFM3; user edits/confirms before running.
+final class WorkspaceFindState: FindInFilesState {
+    /// Structured search plan proposed by the model; the person edits or confirms it before it runs.
     @Published var modelProposal: SearchQueryProposal?
-    /// Active multi-clause search plan currently displayed in results (when running a model plan).
-    @Published private(set) var activeSearchPlan: SearchPlan?
     @Published private(set) var isProposingSearch: Bool = false
 
-    private var refreshTask: Task<Void, Never>?
-    private var searchTask: Task<Void, Never>?
-    private var suggestionTask: Task<Void, Never>?
     private var prewarmTask: Task<Void, Never>?
     private var proposalTask: Task<Void, Never>?
-    private var searchGeneration: Int = 0
-    private var lastExecutedQuery: SearchQuery?
 
-    var totalMatches: Int {
-        results.reduce(0) { $0 + $1.matches.count }
+    override func searchWillChange() {
+        proposalTask?.cancel()
+        proposalTask = nil
+        isProposingSearch = false
     }
 
-    var hasActiveFilters: Bool {
-        !includeGlobsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !excludeGlobsText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !respectGitignore
-            || symbolsOnly
-            || contentScope != .all
-            || gitScope != .all
+    override func scheduleSearch(in host: any FindInFilesHost, immediate: Bool = false, refreshing: Bool = false) {
+        modelProposal = nil
+        super.scheduleSearch(in: host, immediate: immediate, refreshing: refreshing)
     }
 
-    var currentQuery: SearchQuery {
-        SearchQuery(
-            pattern: queryText,
-            isRegex: isRegex,
-            isCaseSensitive: isCaseSensitive,
-            isWholeWord: isWholeWord,
-            symbolsOnly: symbolsOnly,
-            contentScope: contentScope,
-            gitScope: gitScope,
-            includeGlobs: SearchQuery.parseGlobs(includeGlobsText),
-            excludeGlobs: SearchQuery.parseGlobs(excludeGlobsText),
-            respectGitignore: respectGitignore
-        )
+    override func searchDidStart(_ query: SearchQuery, in host: any FindInFilesHost) {
+        guard let window = host as? WorkspaceWindowModel, window.intelligenceAvailability.isAvailable,
+              window.settings.bool(for: .intelligenceIntentAutoTrigger),
+              WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(query.pattern, isRegex: query.isRegex) else { return }
+        requestSearchProposal(in: window, immediate: false)
     }
 
-    func matchRowID(file: SearchFileResult, match: SearchMatch) -> String {
-        SearchTarget(file: file, match: match).id
+    override func reset() {
+        prewarmTask?.cancel(); prewarmTask = nil
+        modelProposal = nil
+        super.reset()
     }
 
-    func selectNextMatch() {
-        selectedMatchID = SearchTarget.adjacent(in: results, collapsed: collapsedFiles,
-                                               current: selectedMatchID, backwards: false)?.id
+    func clearModelState() {
+        dismissModelProposal()
+        clearActiveSearchPlan()
     }
 
-    func selectPreviousMatch() {
-        selectedMatchID = SearchTarget.adjacent(in: results, collapsed: collapsedFiles,
-                                               current: selectedMatchID, backwards: true)?.id
-    }
-
-    func selectedTarget() -> (file: SearchFileResult, match: SearchMatch)? {
-        guard let selectedMatchID else { return nil }
-        for file in results {
-            for match in file.matches where matchRowID(file: file, match: match) == selectedMatchID {
-                return (file, match)
-            }
-        }
-        return nil
-    }
-
-    func toggleFileCollapsed(_ fileURL: URL) {
-        if collapsedFiles.contains(fileURL) {
-            collapsedFiles.remove(fileURL)
-        } else {
-            collapsedFiles.insert(fileURL)
-        }
-    }
-
-    func clearFilters(in window: WorkspaceWindowModel) {
-        includeGlobsText = ""
-        excludeGlobsText = ""
-        respectGitignore = true
-        symbolsOnly = false
-        contentScope = .all
-        gitScope = .all
-        activeSearchPlan = nil
-        scheduleSearch(in: window, immediate: true)
-    }
-
-    /// Hook for Step 16/25 (AFM3): populates an editable search proposal banner.
-    func presentModelProposal(_ proposal: SearchQueryProposal) {
-        modelProposal = proposal
+    func dismissModelProposal() {
+        searchWillChange()
+        modelProposal = nil
     }
 
     /// Copies the model's proposed primary search into the editable controls without running it yet,
     /// so the user can tweak pattern, flags, or filters first.
     func editModelProposal() {
         guard let proposal = modelProposal else { return }
-        let q = proposal.proposedQuery
-        activeSearchPlan = nil
-        queryText = q.pattern
-        isRegex = q.isRegex
-        isCaseSensitive = q.isCaseSensitive
-        isWholeWord = q.isWholeWord
-        symbolsOnly = q.symbolsOnly
-        contentScope = q.contentScope
-        gitScope = q.gitScope
-        includeGlobsText = q.includeGlobs.joined(separator: ", ")
-        excludeGlobsText = q.excludeGlobs.joined(separator: ", ")
-        respectGitignore = q.respectGitignore
-        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore
-            || q.contentScope != .all || q.gitScope != .all {
-            showFilters = true
-        }
+        clearActiveSearchPlan()
+        adopt(proposal.proposedQuery)
         modelProposal = nil
         focusRequest += 1
     }
@@ -150,22 +61,8 @@ final class WorkspaceFindState: ObservableObject {
     /// clauses or path/co-occurrence tools are present).
     func applyModelProposal(in window: WorkspaceWindowModel) {
         guard let proposal = modelProposal else { return }
-        let q = proposal.proposedQuery
         let plan = proposal.searchPlan
-        queryText = q.pattern
-        isRegex = q.isRegex
-        isCaseSensitive = q.isCaseSensitive
-        isWholeWord = q.isWholeWord
-        symbolsOnly = q.symbolsOnly
-        contentScope = q.contentScope
-        gitScope = q.gitScope
-        includeGlobsText = q.includeGlobs.joined(separator: ", ")
-        excludeGlobsText = q.excludeGlobs.joined(separator: ", ")
-        respectGitignore = q.respectGitignore
-        if !q.includeGlobs.isEmpty || !q.excludeGlobs.isEmpty || !q.respectGitignore
-            || q.contentScope != .all || q.gitScope != .all {
-            showFilters = true
-        }
+        adopt(proposal.proposedQuery)
         modelProposal = nil
 
         let needsPlanEngine = plan.clauses.count > 1
@@ -173,132 +70,8 @@ final class WorkspaceFindState: ObservableObject {
         if needsPlanEngine {
             executeSearchPlan(plan, in: window)
         } else {
-            activeSearchPlan = nil
             scheduleSearch(in: window, immediate: true)
         }
-    }
-
-    func dismissActiveSearchPlan(in window: WorkspaceWindowModel) {
-        activeSearchPlan = nil
-        scheduleSearch(in: window, immediate: true)
-    }
-
-    private func executeSearchPlan(_ plan: SearchPlan, in window: WorkspaceWindowModel, refreshing: Bool = false) {
-        searchGeneration += 1
-        let generation = searchGeneration
-        searchTask?.cancel(); searchTask = nil
-        proposalTask?.cancel(); proposalTask = nil
-        clearSpellingSuggestion()
-        isProposingSearch = false
-        activeSearchPlan = plan
-        errorMessage = nil
-
-        let roots = window.searchRoots
-        guard !roots.isEmpty else {
-            results = []
-            summary = nil
-            isSearching = false
-            filesScanned = 0
-            selectedMatchID = nil
-            return
-        }
-
-        let openOverrides = window.dirtyBufferTexts
-        let querySnapshot = currentQuery
-        lastExecutedQuery = querySnapshot
-
-        searchTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.isSearching = true
-            self.filesScanned = 0
-            if !refreshing {
-                self.results = []
-                self.summary = nil
-                self.collapsedFiles = []
-                self.selectedMatchID = nil
-            }
-
-            let env = await AppEnvironmentStore.shared.environment()
-            guard !Task.isCancelled, self.searchGeneration == generation else { return }
-            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-
-            let stream = WorkspaceSearchEngine.searchPlan(
-                plan: plan,
-                roots: roots,
-                openFileOverrides: openOverrides,
-                gitExecutable: gitPath,
-                environment: env
-            )
-
-            var pending: [SearchFileResult] = []
-            for await event in stream {
-                guard !Task.isCancelled, self.searchGeneration == generation else { return }
-                switch event {
-                case .fileMatched(let file):
-                    if refreshing { pending.append(file); continue }
-                    self.results.append(file)
-                    if self.selectedMatchID == nil,
-                       let firstMatch = file.matches.first {
-                        self.selectedMatchID = self.matchRowID(file: file, match: firstMatch)
-                    }
-                case .progress(let scanned):
-                    self.filesScanned = scanned
-                case .finished(let summary):
-                    if refreshing { self.swapResults(pending) }
-                    self.isSearching = false
-                    self.filesScanned = summary.filesScanned
-                    self.summary = summary
-                case .failed(let error):
-                    self.isSearching = false
-                    self.results = []
-                    self.summary = nil
-                    self.errorMessage = error.message
-                }
-            }
-        }
-    }
-
-    func dismissModelProposal() {
-        proposalTask?.cancel()
-        proposalTask = nil
-        isProposingSearch = false
-        modelProposal = nil
-    }
-
-    /// Back to a fresh Find: no query, default options, no results (closing its pane).
-    func reset() {
-        searchTask?.cancel(); searchTask = nil
-        prewarmTask?.cancel(); prewarmTask = nil
-        clearSpellingSuggestion()
-        clearModelState()
-        searchGeneration += 1
-        queryText = ""
-        isCaseSensitive = false
-        isWholeWord = false
-        isRegex = false
-        symbolsOnly = false
-        contentScope = .all
-        gitScope = .all
-        includeGlobsText = ""
-        excludeGlobsText = ""
-        respectGitignore = true
-        showFilters = false
-        results = []
-        isSearching = false
-        filesScanned = 0
-        summary = nil
-        errorMessage = nil
-        collapsedFiles = []
-        selectedMatchID = nil
-        lastExecutedQuery = nil
-    }
-
-    func clearModelState() {
-        proposalTask?.cancel()
-        proposalTask = nil
-        isProposingSearch = false
-        modelProposal = nil
-        activeSearchPlan = nil
     }
 
     func prewarmSearchProposal(in window: WorkspaceWindowModel) {
@@ -377,235 +150,20 @@ final class WorkspaceFindState: ObservableObject {
             self.isProposingSearch = false
             self.proposalTask = nil
             if let proposal {
-                self.presentModelProposal(proposal)
+                self.modelProposal = proposal
             }
         }
     }
+}
 
-    private func clearSpellingSuggestion() {
-        suggestionTask?.cancel()
-        suggestionTask = nil
-        spellingSuggestion = nil
-    }
+extension WorkspaceWindowModel: FindInFilesHost {
+    var isFindInFilesShown: Bool { area.shownEntries.contains(SmartEntry.findID) }
+    var canFilterChangedFiles: Bool { git != nil }
 
-    /// Looks for a misspelled workspace name after a plain search found nothing, and offers it
-    /// only if searching for it with the same options and filters finds something.
-    private func requestSpellingSuggestion(
-        for query: SearchQuery,
-        roots: [SearchRoot],
-        openOverrides: [URL: String],
-        gitPath: String,
-        environment: [String: String],
-        generation: Int
-    ) {
-        suggestionTask?.cancel()
-        suggestionTask = Task { @MainActor [weak self] in
-            guard let suggestion = await WorkspaceNameIndex.shared.spellingSuggestion(
-                for: query.pattern,
-                caseSensitive: query.isCaseSensitive,
-                roots: roots,
-                respectGitignore: query.respectGitignore,
-                gitExecutable: gitPath,
-                environment: environment
-            ), !Task.isCancelled else { return }
-            var corrected = query
-            corrected.pattern = suggestion
-            var found = false
-            for await event in WorkspaceSearchEngine.search(
-                query: corrected,
-                roots: roots,
-                openFileOverrides: openOverrides,
-                gitExecutable: gitPath,
-                environment: environment
-            ) {
-                if Task.isCancelled { return }
-                if case .fileMatched = event { found = true; break }
-            }
-            guard found, !Task.isCancelled, let self, self.searchGeneration == generation, self.results.isEmpty else { return }
-            self.spellingSuggestion = suggestion
-        }
-    }
-
-    /// Replaces the query with the offered spelling and searches again.
-    func applySpellingSuggestion(in window: WorkspaceWindowModel) {
-        guard let suggestion = spellingSuggestion else { return }
-        queryText = suggestion
-        scheduleSearch(in: window, immediate: true)
-    }
-
-    func cancelSearch() {
-        searchGeneration += 1
-        searchTask?.cancel()
-        searchTask = nil
-        clearSpellingSuggestion()
-        proposalTask?.cancel()
-        proposalTask = nil
-        isSearching = false
-        isProposingSearch = false
-    }
-
-    func scheduleSearch(in window: WorkspaceWindowModel, immediate: Bool = false, refreshing: Bool = false) {
-        searchGeneration += 1
-        let generation = searchGeneration
-        searchTask?.cancel()
-        searchTask = nil
-        proposalTask?.cancel()
-        proposalTask = nil
-        clearSpellingSuggestion()
-        isProposingSearch = false
-        activeSearchPlan = nil
-        modelProposal = nil
-        errorMessage = nil
-
-        if !refreshing {
-            results = []
-            summary = nil
-            selectedMatchID = nil
-        }
-        let query = currentQuery
-        guard !query.pattern.isEmpty else {
-            isSearching = false
-            filesScanned = 0
-            lastExecutedQuery = nil
-            return
-        }
-
-        let roots = window.searchRoots
-        guard !roots.isEmpty else {
-            isSearching = false
-            filesScanned = 0
-            return
-        }
-
-        lastExecutedQuery = query
-
-        if !refreshing, window.intelligenceAvailability.isAvailable,
-           window.settings.bool(for: .intelligenceIntentAutoTrigger),
-           WorkspaceSearchEngine.looksLikeNaturalLanguageQuery(query.pattern, isRegex: query.isRegex) {
-            requestSearchProposal(in: window, immediate: false)
-        }
-
-        searchTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            if !immediate {
-                try? await Task.sleep(for: .milliseconds(90))
-                guard !Task.isCancelled, self.searchGeneration == generation else { return }
-            }
-
-            self.isSearching = true
-            self.filesScanned = 0
-            if !refreshing {
-                self.results = []
-                self.summary = nil
-                self.collapsedFiles = []
-                self.selectedMatchID = nil
-            }
-
-            let openOverrides = window.dirtyBufferTexts
-            let env = await AppEnvironmentStore.shared.environment()
-            guard !Task.isCancelled, self.searchGeneration == generation else { return }
-            let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-
-            let stream = WorkspaceSearchEngine.search(
-                query: query,
-                roots: roots,
-                openFileOverrides: openOverrides,
-                gitExecutable: gitPath,
-                environment: env
-            )
-
-            var pending: [SearchFileResult] = []
-            var flushedFirst = false
-            var lastFlush = ContinuousClock.now
-            let clock = ContinuousClock()
-
-            @MainActor func flushPending() {
-                guard !pending.isEmpty else { return }
-                self.results.append(contentsOf: pending)
-                pending.removeAll(keepingCapacity: true)
-                if self.selectedMatchID == nil,
-                   let firstFile = self.results.first,
-                   let firstMatch = firstFile.matches.first {
-                    self.selectedMatchID = self.matchRowID(file: firstFile, match: firstMatch)
-                }
-                lastFlush = clock.now
-            }
-
-            for await event in stream {
-                guard !Task.isCancelled, self.searchGeneration == generation else { return }
-                switch event {
-                case .fileMatched(let file):
-                    pending.append(file)
-                    let elapsed = lastFlush.duration(to: clock.now)
-                    let elapsedMs = Double(elapsed.components.seconds) * 1000.0 + Double(elapsed.components.attoseconds) / 1e15
-                    if !refreshing && (!flushedFirst || pending.count >= 16 || elapsedMs >= 32) {
-                        flushedFirst = true
-                        flushPending()
-                    }
-                case .progress(let scanned):
-                    self.filesScanned = scanned
-                case .finished(let summary):
-                    if refreshing { self.swapResults(pending) }
-                    else { flushPending() }
-                    self.isSearching = false
-                    self.filesScanned = summary.filesScanned
-                    self.summary = summary
-                    if self.results.isEmpty && !query.isRegex {
-                        self.requestSpellingSuggestion(for: query, roots: roots, openOverrides: openOverrides, gitPath: gitPath, environment: env, generation: generation)
-                    }
-                case .failed(let error):
-                    self.isSearching = false
-                    self.results = []
-                    self.summary = nil
-                    self.errorMessage = error.message
-                }
-            }
-        }
-    }
-
-    /// Reruns after a search option changes. Skips changes made programmatically while applying
-    /// a model proposal (that query already ran), so they don't cancel an active search plan.
-    func optionsChanged(in window: WorkspaceWindowModel) {
-        guard currentQuery != lastExecutedQuery else { return }
-        scheduleSearch(in: window, immediate: true)
-    }
-
-    private func swapResults(_ pending: [SearchFileResult]) {
-        (results, selectedMatchID) = SearchTarget.refreshed(pending, replacing: results,
-                                                            selected: selectedMatchID, collapsed: collapsedFiles)
-    }
-
-    func filesChanged(in window: WorkspaceWindowModel) {
-        guard !queryText.isEmpty else { return }
-        refreshTask?.cancel()
-        guard window.area.shownEntries.contains(SmartEntry.findID) else {
-            cancelSearch()
-            results = []
-            summary = nil
-            selectedMatchID = nil
-            return
-        }
-
-        // Coalesce filesystem bursts without cancelling a search that is still streaming.
-        let generation = searchGeneration
-        refreshTask = Task { [weak self, weak window, searchTask] in
-            do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
-            await searchTask?.value
-            guard !Task.isCancelled, let self, let window, self.searchGeneration == generation else { return }
-            if let plan = self.activeSearchPlan {
-                self.executeSearchPlan(plan, in: window, refreshing: true)
-            } else {
-                self.scheduleSearch(in: window, immediate: true, refreshing: true)
-            }
-        }
-    }
-
-    func refreshIfNeeded(in window: WorkspaceWindowModel) {
-        if let plan = activeSearchPlan {
-            if !isSearching && summary == nil { executeSearchPlan(plan, in: window) }
-        } else if !queryText.isEmpty && (lastExecutedQuery != currentQuery || (results.isEmpty && !isSearching && errorMessage == nil && summary == nil)) {
-            scheduleSearch(in: window, immediate: true)
-        }
+    func findInFilesTools(changedFilesOnly: Bool) async -> FindInFilesTools {
+        let env = await AppEnvironmentStore.shared.environment()
+        return FindInFilesTools(gitExecutable: ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git",
+                                environment: env)
     }
 }
 
@@ -618,28 +176,7 @@ struct FindHeaderControls: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if state.isSearching {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.75)
-                if state.totalMatches > 0 {
-                    Text("\(state.totalMatches) in \(state.results.count) files…")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                        .monospacedDigit()
-                } else if state.filesScanned > 0 {
-                    Text("\(state.filesScanned) files…")
-                        .font(.caption)
-                        .foregroundStyle(.paneSecondary)
-                        .monospacedDigit()
-                }
-            } else if let summary = state.summary, !state.queryText.isEmpty {
-                Text(summary.statusLabel)
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-                    .monospacedDigit()
-                    .accessibilityIdentifier("PreFindStatusLabel")
-            }
+            FindStatusLabel(state: state)
 
             Button {
                 window.newChat(attachments: window.findChatContext().map { [$0] } ?? [])
@@ -651,34 +188,34 @@ struct FindHeaderControls: View {
             .help("Ask in Chat: start a chat with these results attached")
             .accessibilityLabel("Ask in Chat")
 
-            Button {
-                state.scheduleSearch(in: window, immediate: true)
-            } label: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .buttonStyle(FlatToolbarButtonStyle())
-            .disabled(state.queryText.isEmpty || window.mainFolder == nil)
-            .help("Refresh Search")
-            .accessibilityLabel("Refresh Search")
+            FindRefreshButton(state: state, host: window)
+                .labelStyle(.iconOnly)
+                .buttonStyle(FlatToolbarButtonStyle())
         }
     }
 }
 
 // MARK: - Main Find in Files View
 
+/// Find in Files on the Mac: the shared view with on-device search proposals, **Add to Chat** and
+/// **Reveal in Finder**.
 struct FindInFilesView: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var state: WorkspaceFindState
     var deferAutoFocus: Bool = false
-    @Environment(\.isOccludedByPopup) private var isOccluded
 
     var body: some View {
-        VStack(spacing: 0) {
-            searchBar
-            if state.showFilters {
-                Divider()
-                filterBar
-            }
+        FindInFilesContent(
+            state: state,
+            host: window,
+            projectName: window.mainFolder == nil ? nil : window.projectName ?? "workspace",
+            referenceCount: window.folders.references.count,
+            canAutoFocus: !deferAutoFocus,
+            open: { window.openSearchMatch($0, match: $1, placement: $2) },
+            escape: { window.escape() }
+        ) {
+            proposeButton
+        } banners: {
             if let proposal = state.modelProposal {
                 Divider()
                 proposalBanner(proposal)
@@ -687,229 +224,71 @@ struct FindInFilesView: View {
                 Divider()
                 activePlanBanner(plan)
             }
-            if let errorMessage = state.errorMessage {
+        } fileHeader: { file, header in
+            header.contextMenu {
+                if let first = file.matches.first {
+                    Button("Open First Match") { window.openSearchMatch(file, match: first) }
+                    Button("Open in Pane") { window.openSearchMatch(file, match: first, placement: .pane) }
+                    Button("Open in Background") { window.openInBackground([file.fileURL]) }
+                    Divider()
+                    OpenInSplitMenuItems(edges: [.right, .bottom]) { window.openSearchMatch(file, match: first, placement: .split($0)) }
+                    Divider()
+                }
+                folderItems(file)
+            }
+        } matchRow: { file, match, row in
+            row.contextMenu {
+                AddToChatAction(window: window) {
+                    .selection(match.previewText, path: window.chatPath(for: file.fileURL), firstLine: match.line, lastLine: match.line)
+                }
+                Button("Open") { open(file, match) }
+                Button("Open in Pane") { open(file, match, .pane) }
                 Divider()
-                errorBanner(errorMessage)
+                OpenInSplitMenuItems { open(file, match, .split($0)) }
+                Divider()
+                folderItems(file)
             }
-            Divider()
-            resultsArea
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            state.refreshIfNeeded(in: window)
-            state.prewarmSearchProposal(in: window)
-        }
-        .onChange(of: state.focusRequest) {
-            state.prewarmSearchProposal(in: window)
-        }
+        .onAppear { state.prewarmSearchProposal(in: window) }
+        .onChange(of: state.focusRequest) { state.prewarmSearchProposal(in: window) }
         .onExitCommand { window.escape() }
-        .onChange(of: state.isCaseSensitive) { state.optionsChanged(in: window) }
-        .onChange(of: state.isWholeWord) { state.optionsChanged(in: window) }
-        .onChange(of: state.isRegex) { state.optionsChanged(in: window) }
-        .onChange(of: state.symbolsOnly) { state.optionsChanged(in: window) }
-        .onChange(of: state.contentScope) { state.optionsChanged(in: window) }
-        .onChange(of: state.gitScope) { state.optionsChanged(in: window) }
-        .onChange(of: state.respectGitignore) { state.optionsChanged(in: window) }
     }
 
-    // MARK: - Search Controls
+    private func open(_ file: SearchFileResult, _ match: SearchMatch, _ placement: LinkPlacement = .automatic) {
+        state.selectedMatchID = state.matchRowID(file: file, match: match)
+        window.openSearchMatch(file, match: match, placement: placement)
+    }
 
-    private var searchBar: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13))
-                .foregroundStyle(.paneSecondary)
+    @ViewBuilder private func folderItems(_ file: SearchFileResult) -> some View {
+        Button(EditorCommand.openContainingFolder.descriptor.title) { window.openContainingFolder(file.fileURL) }
+        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.fileURL]) }
+    }
 
-            FindSearchField(
-                text: $state.queryText,
-                placeholder: window.mainFolder == nil ? "Open a folder to search…" : "Find in files…",
-                focusRequest: state.focusRequest,
-                canAutoFocus: !isOccluded && !deferAutoFocus,
-                accessibilityID: "PreFindQueryField",
-                onTextChanged: { state.scheduleSearch(in: window) },
-                onSubmit: { submitFromSearchField() },
-                onEscape: { window.escape() },
-                onMoveDown: { state.selectNextMatch() },
-                onMoveUp: { state.selectPreviousMatch() }
-            )
-            .frame(maxWidth: .infinity, minHeight: 22, maxHeight: 22)
-
-            if !state.queryText.isEmpty {
-                Button {
-                    state.queryText = ""
-                    state.scheduleSearch(in: window, immediate: true)
-                    state.focusRequest += 1
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.paneTertiary)
-                }
-                .buttonStyle(.plain)
-                .help("Clear Search")
-                .accessibilityLabel("Clear Search")
-            }
-
-            if window.intelligenceAvailability.isAvailable && !state.queryText.isEmpty {
-                Button {
-                    state.requestSearchProposal(in: window, immediate: true)
-                } label: {
-                    Group {
-                        if state.isProposingSearch {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.65)
-                        } else {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(state.modelProposal != nil ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                        }
-                    }
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(state.isProposingSearch || window.mainFolder == nil)
-                .help("Propose Structured Search from Question (On-Device Model)")
-                .accessibilityLabel("Propose Structured Search")
-                .accessibilityIdentifier("PreFindProposeButton")
-            }
-
-            HStack(spacing: 2) {
-                FindOptionButton(
-                    label: "Aa",
-                    help: "Match Case",
-                    isOn: $state.isCaseSensitive,
-                    accessibilityID: "PreFindCaseToggle"
-                )
-                FindOptionButton(
-                    label: "ab",
-                    help: "Match Whole Word",
-                    isOn: $state.isWholeWord,
-                    underlined: true,
-                    accessibilityID: "PreFindWholeWordToggle"
-                )
-                FindOptionButton(
-                    label: ".*",
-                    help: "Use Regular Expression",
-                    isOn: $state.isRegex,
-                    accessibilityID: "PreFindRegexToggle"
-                )
-                FindOptionButton(
-                    label: "ƒ",
-                    help: "Match Symbol Declarations Only",
-                    isOn: $state.symbolsOnly,
-                    accessibilityID: "PreFindSymbolsToggle"
-                )
-            }
-
+    @ViewBuilder private var proposeButton: some View {
+        if window.intelligenceAvailability.isAvailable && !state.queryText.isEmpty {
             Button {
-                state.showFilters.toggle()
+                state.requestSearchProposal(in: window, immediate: true)
             } label: {
-                if state.hasActiveFilters || state.showFilters {
-                    Image(systemName: state.hasActiveFilters
-                          ? "line.3.horizontal.decrease.circle.fill"
-                          : "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.accentColor)
-                } else {
-                    Image(systemName: "line.3.horizontal.decrease.circle")
-                        .font(.system(size: 14))
+                Group {
+                    if state.isProposingSearch {
+                        ProgressView()
+                            .controlSize(.small)
+                            .scaleEffect(0.65)
+                    } else {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(state.modelProposal != nil ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    }
                 }
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(FlatToolbarButtonStyle())
-            .help(state.showFilters ? "Hide File Filters" : "Show File Filters (Include / Exclude / .gitignore)")
-            .accessibilityLabel("Toggle File Filters")
-            .accessibilityIdentifier("PreFindFilterToggle")
+            .buttonStyle(.plain)
+            .disabled(state.isProposingSearch || window.mainFolder == nil)
+            .help("Propose Structured Search from Question (On-Device Model)")
+            .accessibilityLabel("Propose Structured Search")
+            .accessibilityIdentifier("PreFindProposeButton")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-    }
-
-    private var filterBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text("Include")
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-                    .frame(width: 48, alignment: .trailing)
-                FindSearchField(
-                    text: $state.includeGlobsText,
-                    placeholder: "e.g. *.swift, Sources/**",
-                    focusRequest: 0,
-                    accessibilityID: "PreFindIncludeField",
-                    onTextChanged: { state.scheduleSearch(in: window) },
-                    onSubmit: { state.scheduleSearch(in: window, immediate: true) },
-                    onEscape: { window.escape() }
-                )
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.fill.quaternary))
-
-                Text("Exclude")
-                    .font(.caption)
-                    .foregroundStyle(.paneSecondary)
-                    .frame(width: 48, alignment: .trailing)
-                FindSearchField(
-                    text: $state.excludeGlobsText,
-                    placeholder: "e.g. Tests/**, *.json",
-                    focusRequest: 0,
-                    accessibilityID: "PreFindExcludeField",
-                    onTextChanged: { state.scheduleSearch(in: window) },
-                    onSubmit: { state.scheduleSearch(in: window, immediate: true) },
-                    onEscape: { window.escape() }
-                )
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.fill.quaternary))
-            }
-
-            HStack(spacing: 12) {
-                Picker("Scope", selection: $state.contentScope) {
-                    ForEach(SearchContentScope.allCases, id: \.self) { scope in
-                        Text(scope.displayName).tag(scope)
-                    }
-                }
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .labelsHidden()
-                .frame(width: 96)
-                .help("Filter by file category (All, Code, Tests, Docs)")
-                .accessibilityLabel("Content Scope")
-                .accessibilityIdentifier("PreFindContentScopePicker")
-
-                Picker("Git", selection: $state.gitScope) {
-                    ForEach(SearchGitScope.allCases, id: \.self) { scope in
-                        Text(scope.displayName).tag(scope)
-                    }
-                }
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                .labelsHidden()
-                .frame(width: 132)
-                .help("Filter by Git status or recent commits")
-                .accessibilityLabel("Git Scope")
-                .accessibilityIdentifier("PreFindGitScopePicker")
-
-                Toggle("Respect .gitignore", isOn: $state.respectGitignore)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .font(.caption)
-                    .accessibilityIdentifier("PreFindGitignoreToggle")
-
-                Spacer()
-
-                if state.hasActiveFilters {
-                    Button("Clear Filters") {
-                        state.clearFilters(in: window)
-                    }
-                    .buttonStyle(.link)
-                    .font(.caption)
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.background.secondary)
     }
 
     private func proposalBanner(_ proposal: SearchQueryProposal) -> some View {
@@ -955,8 +334,8 @@ struct FindInFilesView: View {
                 if q.contentScope != .all {
                     proposalChip(q.contentScope.displayName)
                 }
-                if q.gitScope != .all {
-                    proposalChip(q.gitScope.displayName)
+                if q.changedFilesOnly {
+                    proposalChip("Changed Files Only")
                 }
                 if q.isCaseSensitive {
                     proposalChip("Case")
@@ -1011,8 +390,8 @@ struct FindInFilesView: View {
                 if plan.contentScope != .all {
                     proposalChip(plan.contentScope.displayName)
                 }
-                if plan.gitScope != .all {
-                    proposalChip(plan.gitScope.displayName)
+                if plan.changedFilesOnly {
+                    proposalChip("Changed Files Only")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1045,369 +424,6 @@ struct FindInFilesView: View {
             .padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.fill.quaternary))
             .help(text)
-    }
-
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.caption)
-                .foregroundStyle(.orange)
-            Text(message)
-                .font(.caption)
-                .foregroundStyle(.paneSecondary)
-                .lineLimit(2)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.background.secondary)
-        .accessibilityIdentifier("PreFindErrorBanner")
-    }
-
-    // MARK: - Results Area
-
-    @ViewBuilder
-    private var resultsArea: some View {
-        if window.mainFolder == nil {
-            ContentUnavailableView(
-                "No Folder Open",
-                systemImage: "magnifyingglass.circle",
-                description: Text("Open a folder to search its files.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if state.queryText.isEmpty {
-            let refCount = window.folders.references.count
-            let scope = refCount == 0
-                ? (window.projectName ?? "workspace")
-                : "\(window.projectName ?? "workspace") and \(refCount) reference \(refCount == 1 ? "folder" : "folders")"
-            ContentUnavailableView(
-                "Find in Files",
-                systemImage: "magnifyingglass.circle",
-                description: Text("Search across \(scope). Press Return to open a match as a popup, or Option-click to open it in a pane.")
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if state.errorMessage != nil {
-            Spacer()
-        } else if state.results.isEmpty && !state.isSearching {
-            ContentUnavailableView {
-                Label("No Results", systemImage: "magnifyingglass")
-            } description: {
-                Text(noResultsDescription)
-            } actions: {
-                if let suggestion = state.spellingSuggestion {
-                    Button("Search for “\(suggestion)”") {
-                        state.applySpellingSuggestion(in: window)
-                    }
-                    .accessibilityIdentifier("PreFindSpellingSuggestion")
-                }
-                if state.hasActiveFilters {
-                    Button("Clear Filters") {
-                        state.clearFilters(in: window)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            let showRootLabel = window.folders.references.count > 0
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(state.results) { file in
-                            FindFileGroupHeader(
-                                file: file,
-                                isCollapsed: state.collapsedFiles.contains(file.fileURL),
-                                showRootLabel: showRootLabel,
-                                onToggle: { state.toggleFileCollapsed(file.fileURL) },
-                                onOpenFile: { placement in
-                                    if let first = file.matches.first {
-                                        window.openSearchMatch(file, match: first, placement: placement)
-                                    }
-                                },
-                                onOpenFolder: {
-                                    window.openContainingFolder(file.fileURL)
-                                },
-                                onOpenInBackground: {
-                                    window.openInBackground([file.fileURL])
-                                },
-                                onRevealInFinder: {
-                                    NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
-                                }
-                            )
-
-                            if !state.collapsedFiles.contains(file.fileURL) {
-                                ForEach(file.matches) { match in
-                                    let rowID = state.matchRowID(file: file, match: match)
-                                    FindMatchRow(
-                                        window: window,
-                                        file: file,
-                                        match: match,
-                                        isSelected: state.selectedMatchID == rowID,
-                                        onSelect: { state.selectedMatchID = rowID },
-                                        onOpen: { placement in
-                                            state.selectedMatchID = rowID
-                                            window.openSearchMatch(file, match: match, placement: placement)
-                                        },
-                                        onOpenFolder: {
-                                            window.openContainingFolder(file.fileURL)
-                                        },
-                                        onRevealInFinder: {
-                                            NSWorkspace.shared.activateFileViewerSelecting([file.fileURL])
-                                        }
-                                    )
-                                    .id(rowID)
-                                }
-                                if file.wasTruncated {
-                                    Text("Showing first \(file.matches.count) matches in this file.")
-                                        .font(.caption2)
-                                        .foregroundStyle(.paneTertiary)
-                                        .padding(.leading, 56)
-                                        .padding(.vertical, 3)
-                                }
-                            }
-                        }
-                        if state.summary?.wasTruncated == true {
-                            Text("Result limit reached. Refine your query or add include/exclude filters to narrow matches.")
-                                .font(.caption)
-                                .foregroundStyle(.paneSecondary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-                .onChange(of: state.selectedMatchID) {
-                    if let target = state.selectedMatchID {
-                        proxy.scrollTo(target, anchor: .center)
-                    }
-                }
-            }
-            .accessibilityIdentifier("PreFindResultsList")
-        }
-    }
-
-    private var noResultsDescription: String {
-        var notes: [String] = []
-        if state.respectGitignore { notes.append("respecting .gitignore") }
-        if !state.includeGlobsText.trimmingCharacters(in: .whitespaces).isEmpty {
-            notes.append("include: \(state.includeGlobsText)")
-        }
-        if !state.excludeGlobsText.trimmingCharacters(in: .whitespaces).isEmpty {
-            notes.append("exclude: \(state.excludeGlobsText)")
-        }
-        if notes.isEmpty {
-            return "No matches for “\(state.queryText)”."
-        }
-        return "No matches for “\(state.queryText)” (\(notes.joined(separator: ", ")))."
-    }
-
-    private func submitFromSearchField() {
-        if let target = state.selectedTarget(), !state.isSearching {
-            let placement = LinkPlacement.forClick
-            window.openSearchMatch(target.file, match: target.match, placement: placement)
-        } else {
-            state.scheduleSearch(in: window, immediate: true)
-        }
-    }
-}
-
-// MARK: - File Group Header & Match Rows
-
-@MainActor
-final class ResultRowHoverState: ObservableObject {
-    @Published var isHovering = false
-}
-
-private struct FindFileGroupHeader: View {
-    let file: SearchFileResult
-    let isCollapsed: Bool
-    let showRootLabel: Bool
-    let onToggle: () -> Void
-    let onOpenFile: (LinkPlacement) -> Void
-    let onOpenFolder: () -> Void
-    let onOpenInBackground: () -> Void
-    let onRevealInFinder: () -> Void
-    @StateObject private var hover = ResultRowHoverState()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.paneSecondary)
-                    .frame(width: 12)
-
-                FileTypeIconView(fileName: file.fileName, size: 13, fallbackFileSymbol: "doc.text")
-                    .foregroundStyle(.paneSecondary)
-
-                Text(file.fileName)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                if let dir = file.relativeDirectory {
-                    Text(dir)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.paneSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-
-                if showRootLabel {
-                    Text(file.rootLabel)
-                        .font(.caption2)
-                        .foregroundStyle(.paneSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Capsule().fill(.fill.quaternary))
-                }
-
-                Spacer(minLength: 8)
-
-                Text("\(file.matches.count)")
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.paneSecondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(.fill.quaternary))
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(hover.isHovering ? AnyShapeStyle(.fill.quaternary) : AnyShapeStyle(.clear))
-                    .padding(.horizontal, 6)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { onToggle() }
-            .onHover { hover.isHovering = $0 }
-            .contextMenu {
-                Button("Open First Match") { onOpenFile(.automatic) }
-                Button("Open in Pane") { onOpenFile(.pane) }
-                Button("Open in Background") { onOpenInBackground() }
-                Divider()
-                OpenInSplitMenuItems(edges: [.right, .bottom]) { edge in onOpenFile(.split(edge)) }
-                Divider()
-                Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
-                Button("Reveal in Finder") { onRevealInFinder() }
-            }
-        }
-    }
-}
-
-private struct FindMatchRow: View {
-    let window: WorkspaceWindowModel
-    let file: SearchFileResult
-    let match: SearchMatch
-    let isSelected: Bool
-    let onSelect: () -> Void
-    let onOpen: (LinkPlacement) -> Void
-    let onOpenFolder: () -> Void
-    let onRevealInFinder: () -> Void
-    @StateObject private var hover = ResultRowHoverState()
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Text("\(match.line)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(.paneTertiary)
-                    .frame(width: 36, alignment: .trailing)
-
-                Text(highlightedPreview)
-                    .font(.system(size: 12, design: .monospaced))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                onOpen(.forClick)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(file.fileName), line \(match.line): \(match.previewText)")
-            .accessibilityAddTraits(.isButton)
-
-            if hover.isHovering || isSelected {
-                HStack(spacing: 4) {
-                    quickOpenButton(
-                        symbol: "rectangle",
-                        help: "Open Match in Pane (⌥-Click)",
-                        label: "Open Match in Pane",
-                        placement: .pane
-                    )
-                    quickOpenButton(
-                        symbol: "rectangle.split.2x1",
-                        help: "Open Match to the Right (⌘-Click)",
-                        label: "Open Match to the Right",
-                        placement: .split(.right)
-                    )
-                }
-            }
-        }
-        .frame(height: 20)
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
-        .padding(.vertical, 3)
-        .background {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(
-                    isSelected ? AnyShapeStyle(Color.accentColor.opacity(0.14))
-                        : hover.isHovering ? AnyShapeStyle(.fill.quaternary)
-                        : AnyShapeStyle(.clear)
-                )
-                .padding(.horizontal, 6)
-        }
-        .contentShape(Rectangle())
-        .onHover { hover.isHovering = $0 }
-        .contextMenu {
-            AddToChatAction(window: window) {
-                .selection(match.previewText, path: window.chatPath(for: file.fileURL), firstLine: match.line, lastLine: match.line)
-            }
-            Button("Open") { onOpen(.automatic) }
-            Button("Open in Pane") { onOpen(.pane) }
-            Divider()
-            OpenInSplitMenuItems { edge in onOpen(.split(edge)) }
-            Divider()
-            Button(EditorCommand.openContainingFolder.descriptor.title) { onOpenFolder() }
-            Button("Reveal in Finder") { onRevealInFinder() }
-        }
-    }
-
-    private func quickOpenButton(
-        symbol: String,
-        help: String,
-        label: String,
-        placement: LinkPlacement
-    ) -> some View {
-        Button {
-            onOpen(placement)
-        } label: {
-            Image(systemName: symbol)
-                .font(.system(size: 11))
-                .foregroundStyle(.paneSecondary)
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(label)
-    }
-
-    private var highlightedPreview: AttributedString {
-        var attributed = AttributedString(match.previewText)
-        let nsText = match.previewText as NSString
-        let range = NSRange(location: match.previewMatchStart, length: match.previewMatchLength)
-        if range.location >= 0, NSMaxRange(range) <= nsText.length, range.length > 0,
-           let swiftRange = Range(range, in: match.previewText),
-           let lower = AttributedString.Index(swiftRange.lowerBound, within: attributed),
-           let upper = AttributedString.Index(swiftRange.upperBound, within: attributed) {
-            attributed[lower..<upper].backgroundColor = Color(nsColor: .findHighlightColor).opacity(0.45)
-            attributed[lower..<upper].font = .system(size: 12, weight: .semibold, design: .monospaced)
-        }
-        return attributed
     }
 }
 

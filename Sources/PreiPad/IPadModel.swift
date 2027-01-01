@@ -678,9 +678,9 @@ final class IPadModel: ObservableObject {
 
     // MARK: Projects
 
-    @Published private(set) var revision = 0
+    @Published private(set) var revision = 0 { didSet { findInFiles.filesChanged(in: self) } }
     @Published var searchTarget: (url: URL, match: SearchMatch, showsProblems: Bool)?
-    @Published var query = SearchQuery()
+    let findInFiles = FindInFilesState()
     private var reads: [URL: UUID] = [:]
 
     func refreshContents() {
@@ -1457,6 +1457,8 @@ final class IPadModel: ObservableObject {
     func close(_ pane: MainAreaLayout.PaneID, collapseSlot: Bool = false) {
         let closedID = area.layout.entry(in: pane)
         area.close(pane, collapseSlot: collapseSlot)
+        // A closed Find opens fresh next time, as on the Mac. Minimizing it keeps the search.
+        if closedID == SmartEntry.findID { findInFiles.reset() }
         if let closedID { closedPaneDates[closedID] = Date() }
         if let closedID, !area.shownEntries.contains(closedID),
            let start = terminals.session(closedID)?.starting, start.failure == nil {
@@ -1714,7 +1716,13 @@ final class IPadModel: ObservableObject {
         case .findNext: activeFind?.findNext()
         case .findPrevious: activeFind?.findPrevious()
         case .findSelection: activeFind?.useSelectionForFind()
-        case .findInFiles: open(.find(), asPopup: asPopup)
+        case .findInFiles:
+            if let selected = selectionForFindInFiles, selected != findInFiles.queryText {
+                findInFiles.queryText = selected
+                findInFiles.scheduleSearch(in: self, immediate: true)
+            }
+            open(.find(), asPopup: asPopup)
+            findInFiles.focusRequest += 1
         case .showHistory: showHistory(asPopup: asPopup)
         case .settings: open(.settings(), asPopup: asPopup)
         case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry, asPopup: asPopup) }

@@ -362,7 +362,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
     - "regex": concise regular expression only when alternation or pattern matching genuinely helps
     Prefer combining 2–3 complementary clauses (such as a "symbol" or "coOccurring" clause plus a "path" clause) instead of one fragile regex.
     Set contentScope to "code", "tests", or "docs" when the question targets one area; otherwise "all".
-    Set gitScope to "modified" or "recent" only when the user asks about uncommitted or recent changes; otherwise "all".
+    Set changedFilesOnly to true only when the user asks about their uncommitted changes; otherwise false.
     When the prompt lists declared names or files from the workspace, they are real: use the ones that fit the question for "symbol" and "path" clauses instead of guessing names, and ignore the ones that don't fit.
     Leave includeGlobs and excludeGlobs empty unless clearly helpful. Keep explanation to one short sentence.
     """
@@ -385,11 +385,6 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             description: "File category filter",
             anyOf: SearchContentScope.allCases.map(\.rawValue)
         )
-        let gitScopeSchema = DynamicGenerationSchema(
-            name: "SearchGitScope",
-            description: "Git recency filter",
-            anyOf: SearchGitScope.allCases.map(\.rawValue)
-        )
         let rootSchema = DynamicGenerationSchema(
             name: "SearchPlanProposal",
             description: "Multi-clause workspace search plan proposed from a natural-language question",
@@ -400,7 +395,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
                     schema: DynamicGenerationSchema(arrayOf: clauseSchema, minimumElements: 1, maximumElements: 4)
                 ),
                 DynamicGenerationSchema.Property(name: "contentScope", description: "all, code, tests, or docs", schema: contentScopeSchema),
-                DynamicGenerationSchema.Property(name: "gitScope", description: "all, modified, or recent", schema: gitScopeSchema),
+                DynamicGenerationSchema.Property(name: "changedFilesOnly", description: "true to search only files with uncommitted Git changes", schema: DynamicGenerationSchema(type: Bool.self)),
                 DynamicGenerationSchema.Property(name: "includeGlobs", description: "Comma-separated include globs or empty string", schema: DynamicGenerationSchema(type: String.self)),
                 DynamicGenerationSchema.Property(name: "excludeGlobs", description: "Comma-separated exclude globs or empty string", schema: DynamicGenerationSchema(type: String.self)),
                 DynamicGenerationSchema.Property(name: "explanation", description: "Short one-line explanation of what this search finds", schema: DynamicGenerationSchema(type: String.self))
@@ -423,7 +418,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             clauses.append(SearchPlanClause(tool: tool, query: query))
         }
         let scopeRaw = (try? content.value(String.self, forProperty: "contentScope")) ?? "all"
-        let gitRaw = (try? content.value(String.self, forProperty: "gitScope")) ?? "all"
+        let changedFilesOnly = (try? content.value(Bool.self, forProperty: "changedFilesOnly")) ?? false
         let includeRaw = (try? content.value(String.self, forProperty: "includeGlobs")) ?? ""
         let excludeRaw = (try? content.value(String.self, forProperty: "excludeGlobs")) ?? ""
         let explanation = (try? content.value(String.self, forProperty: "explanation")) ?? ""
@@ -432,7 +427,7 @@ public final class AFM3InterfaceIntelligence: InterfaceIntelligenceProvider, @un
             question: question,
             clauses: clauses,
             contentScope: SearchContentScope(rawValue: scopeRaw) ?? .all,
-            gitScope: SearchGitScope(rawValue: gitRaw) ?? .all,
+            changedFilesOnly: changedFilesOnly,
             includeGlobs: includeRaw.isEmpty ? [] : [includeRaw],
             excludeGlobs: excludeRaw.isEmpty ? [] : [excludeRaw],
             respectGitignore: respectGitignore,

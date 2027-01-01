@@ -112,7 +112,7 @@ struct LiveGroundingBenchmark {
                 if ci == 1, (r ?? 99) > 5 { misses.append((question, expected, proposal)) }
                 let q = proposal?.proposedQuery
                 let clauses = (proposal?.clauses.map(\.badgeLabel).joined(separator: " | ") ?? "nil")
-                    + " scope=\(q?.contentScope.rawValue ?? "-") git=\(q?.gitScope.rawValue ?? "-") inc=\(q?.includeGlobs ?? []) exc=\(q?.excludeGlobs ?? [])"
+                    + " scope=\(q?.contentScope.rawValue ?? "-") git=\(q?.changedFilesOnly ?? false) inc=\(q?.includeGlobs ?? []) exc=\(q?.excludeGlobs ?? [])"
                 line += "\n[GROUND]   \(condition): rank=\(Self.fmt(r))/\(results.count) [\(clauses)]"
                 if ci == 1 { line += "\n[GROUND]   vocab paths: \(vocabulary.paths.prefix(5).joined(separator: ", "))\n[GROUND]   vocab names: \(vocabulary.symbols.prefix(8).map(\.name).joined(separator: ", "))" }
             }

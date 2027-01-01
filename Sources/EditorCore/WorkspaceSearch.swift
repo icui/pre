@@ -93,21 +93,6 @@ public enum SearchContentScope: String, Equatable, Hashable, Sendable, Codable, 
     }
 }
 
-/// Git-based file scope filter for Find in Files and AFM3 search plans.
-public enum SearchGitScope: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
-    case all
-    case modified
-    case recent
-
-    public var displayName: String {
-        switch self {
-        case .all: return "All Files"
-        case .modified: return "Modified in Git"
-        case .recent: return "Recently Changed"
-        }
-    }
-}
-
 /// One structured search clause inside a multi-clause search plan.
 public struct SearchPlanClause: Equatable, Hashable, Sendable, Codable {
     public enum ToolKind: String, Equatable, Hashable, Sendable, Codable, CaseIterable {
@@ -157,7 +142,7 @@ public struct SearchPlan: Equatable, Hashable, Sendable, Codable {
     public var includeGlobs: [String]
     public var excludeGlobs: [String]
     public var contentScope: SearchContentScope
-    public var gitScope: SearchGitScope
+    public var changedFilesOnly: Bool
     public var respectGitignore: Bool
     public var maxFileSizeBytes: Int
     public var maxMatchesPerFile: Int
@@ -168,7 +153,7 @@ public struct SearchPlan: Equatable, Hashable, Sendable, Codable {
         includeGlobs: [String] = [],
         excludeGlobs: [String] = [],
         contentScope: SearchContentScope = .all,
-        gitScope: SearchGitScope = .all,
+        changedFilesOnly: Bool = false,
         respectGitignore: Bool = true,
         maxFileSizeBytes: Int = SearchQuery.defaultMaxFileSizeBytes,
         maxMatchesPerFile: Int = SearchQuery.defaultMaxMatchesPerFile,
@@ -178,7 +163,7 @@ public struct SearchPlan: Equatable, Hashable, Sendable, Codable {
         self.includeGlobs = includeGlobs
         self.excludeGlobs = excludeGlobs
         self.contentScope = contentScope
-        self.gitScope = gitScope
+        self.changedFilesOnly = changedFilesOnly
         self.respectGitignore = respectGitignore
         self.maxFileSizeBytes = max(1, maxFileSizeBytes)
         self.maxMatchesPerFile = max(1, maxMatchesPerFile)
@@ -194,7 +179,7 @@ public struct SearchQuery: Equatable, Hashable, Sendable, Codable {
     public var isWholeWord: Bool
     public var symbolsOnly: Bool
     public var contentScope: SearchContentScope
-    public var gitScope: SearchGitScope
+    public var changedFilesOnly: Bool
     public var includeGlobs: [String]
     public var excludeGlobs: [String]
     public var respectGitignore: Bool
@@ -213,7 +198,7 @@ public struct SearchQuery: Equatable, Hashable, Sendable, Codable {
         isWholeWord: Bool = false,
         symbolsOnly: Bool = false,
         contentScope: SearchContentScope = .all,
-        gitScope: SearchGitScope = .all,
+        changedFilesOnly: Bool = false,
         includeGlobs: [String] = [],
         excludeGlobs: [String] = [],
         respectGitignore: Bool = true,
@@ -227,7 +212,7 @@ public struct SearchQuery: Equatable, Hashable, Sendable, Codable {
         self.isWholeWord = isWholeWord
         self.symbolsOnly = symbolsOnly
         self.contentScope = contentScope
-        self.gitScope = gitScope
+        self.changedFilesOnly = changedFilesOnly
         self.includeGlobs = includeGlobs
         self.excludeGlobs = excludeGlobs
         self.respectGitignore = respectGitignore
@@ -498,7 +483,7 @@ public struct SearchQueryProposal: Equatable, Sendable, Codable {
             includeGlobs: proposedQuery.includeGlobs,
             excludeGlobs: proposedQuery.excludeGlobs,
             contentScope: proposedQuery.contentScope,
-            gitScope: proposedQuery.gitScope,
+            changedFilesOnly: proposedQuery.changedFilesOnly,
             respectGitignore: proposedQuery.respectGitignore,
             maxFileSizeBytes: proposedQuery.maxFileSizeBytes,
             maxMatchesPerFile: proposedQuery.maxMatchesPerFile,
@@ -743,16 +728,21 @@ public enum WorkspaceSearchEngine {
 
     /// Streams workspace search results grouped by file, cancelling promptly when the consumer
     /// cancels the stream or its enclosing `Task`.
+    ///
+    /// `changedPaths` answers **Changed Files Only** where there is no `git` to run: the paths with
+    /// uncommitted changes, relative to the searched folder.
     public static func search(
         query: SearchQuery,
         roots: [SearchRoot],
         openFileOverrides: [URL: String] = [:],
         gitExecutable: String? = "/usr/bin/git",
-        environment: [String: String]? = nil
+        environment: [String: String]? = nil,
+        changedPaths: Set<String>? = nil
     ) -> AsyncStream<SearchStreamEvent> {
         stream(openFileOverrides) { overrides, yield in
             await runSearch(query: query, roots: roots, openFileOverrides: overrides,
-                            gitExecutable: gitExecutable, environment: environment, yield: yield)
+                            gitExecutable: gitExecutable, environment: environment,
+                            changedPaths: changedPaths, yield: yield)
         }
     }
 
@@ -852,7 +842,7 @@ public enum WorkspaceSearchEngine {
             includeGlobs: [],
             excludeGlobs: [],
             contentScope: .all,
-            gitScope: .all,
+            changedFilesOnly: false,
             respectGitignore: respectGitignore,
             gitExecutable: gitExecutable,
             environment: environment
@@ -1067,6 +1057,7 @@ public enum WorkspaceSearchEngine {
         openFileOverrides: [URL: String],
         gitExecutable: String?,
         environment: [String: String]?,
+        changedPaths: Set<String>?,
         yield: @Sendable (SearchStreamEvent) -> Void
     ) async {
         let clock = ContinuousClock()
@@ -1098,10 +1089,11 @@ public enum WorkspaceSearchEngine {
             includeGlobs: query.includeGlobs,
             excludeGlobs: query.excludeGlobs,
             contentScope: query.contentScope,
-            gitScope: query.gitScope,
+            changedFilesOnly: query.changedFilesOnly,
             respectGitignore: query.respectGitignore,
             gitExecutable: gitExecutable,
-            environment: environment
+            environment: environment,
+            changedPaths: changedPaths
         )
 
         if Task.isCancelled { return }
@@ -1354,7 +1346,7 @@ public enum WorkspaceSearchEngine {
             includeGlobs: plan.includeGlobs,
             excludeGlobs: plan.excludeGlobs,
             contentScope: plan.contentScope,
-            gitScope: plan.gitScope,
+            changedFilesOnly: plan.changedFilesOnly,
             respectGitignore: plan.respectGitignore,
             gitExecutable: gitExecutable,
             environment: environment
@@ -1745,10 +1737,11 @@ public enum WorkspaceSearchEngine {
         includeGlobs: [String],
         excludeGlobs: [String],
         contentScope: SearchContentScope,
-        gitScope: SearchGitScope,
+        changedFilesOnly: Bool,
         respectGitignore: Bool,
         gitExecutable: String?,
-        environment: [String: String]?
+        environment: [String: String]?,
+        changedPaths knownPaths: Set<String>? = nil
     ) async -> (files: [CandidateFile], inaccessible: Int) {
         var inaccessible = 0
         let includeMatchers = includeGlobs.compactMap { GlobMatcher(pattern: $0) }
@@ -1759,12 +1752,12 @@ public enum WorkspaceSearchEngine {
 
         for root in roots {
             if Task.isCancelled { return ([], 0) }
-            let gitAllowed: Set<String>? = await gitScopedPaths(
+            let gitAllowed: Set<String>? = if changedFilesOnly, let knownPaths { knownPaths } else { await changedPaths(
                 in: root.url,
-                scope: gitScope,
+                changedFilesOnly: changedFilesOnly,
                 gitExecutable: gitExecutable,
                 environment: environment
-            )
+            ) }
             if Task.isCancelled { return ([], 0) }
             if let gitAllowed, gitAllowed.isEmpty {
                 continue
@@ -1800,14 +1793,14 @@ public enum WorkspaceSearchEngine {
         return (candidates, inaccessible)
     }
 
-    private static func gitScopedPaths(
+    private static func changedPaths(
         in root: URL,
-        scope: SearchGitScope,
+        changedFilesOnly: Bool,
         gitExecutable: String?,
         environment: [String: String]?
     ) async -> Set<String>? {
-        guard scope != .all else { return nil }
-        // A Git filter admits only files Git reports; a root without Git (or where Git fails)
+        guard changedFilesOnly else { return nil }
+        // Admits only files with uncommitted changes, including new ones; a root without Git (or where Git fails)
         // contributes nothing rather than every file.
         guard let gitPath = gitExecutable, !gitPath.isEmpty else { return [] }
 
@@ -1836,23 +1829,7 @@ public enum WorkspaceSearchEngine {
             idx += 1
         }
 
-        if scope == .recent {
-            let logRequest = ProcessRequest(
-                executable: gitPath,
-                // `-z` prints raw, NUL-separated paths; without it Git quotes and escapes non-ASCII names.
-                arguments: ["-C", root.path, "log", "-z", "-n", "20", "--name-only", "--pretty=format:"],
-                workingDirectory: root,
-                environment: environment
-            )
-            let logOutput = await ProcessRunner.shared.run(logRequest, timeout: 10)
-            if !Task.isCancelled, logOutput.outcome.isSuccess {
-                for chunk in logOutput.stdout.split(separator: 0, omittingEmptySubsequences: true) {
-                    if let rel = String(data: chunk, encoding: .utf8), !rel.isEmpty { paths.insert(rel) }
-                }
-            }
-        }
-
-        // Status and log print paths from the repository root, while file discovery (`ls-files`)
+        // Status prints paths from the repository root, while file discovery (`ls-files`)
         // lists them from `root`. When `root` is a subfolder of the repo, keep only its paths.
         let prefixRequest = ProcessRequest(
             executable: gitPath,

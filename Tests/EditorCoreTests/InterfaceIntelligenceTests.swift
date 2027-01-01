@@ -443,7 +443,7 @@ struct InterfaceIntelligenceTests {
             let elapsed = start.duration(to: .now)
             if let proposal {
                 let clauses = proposal.clauses.map(\.badgeLabel).joined(separator: " | ")
-                print("[BENCH] searchProposal \"\(q)\" -> clauses=[\(clauses)] scope=\(proposal.proposedQuery.contentScope.rawValue) git=\(proposal.proposedQuery.gitScope.rawValue) globs=\(proposal.proposedQuery.includeGlobs) | \(proposal.explanation) | wall=\(elapsed)")
+                print("[BENCH] searchProposal \"\(q)\" -> clauses=[\(clauses)] scope=\(proposal.proposedQuery.contentScope.rawValue) git=\(proposal.proposedQuery.changedFilesOnly) globs=\(proposal.proposedQuery.includeGlobs) | \(proposal.explanation) | wall=\(elapsed)")
             } else {
                 print("[BENCH] searchProposal \"\(q)\" -> nil | wall=\(elapsed)")
             }
@@ -470,7 +470,7 @@ struct InterfaceIntelligenceTests {
                 SearchPlanClause(tool: .text, query: "extraFifthClause")
             ],
             contentScope: .code,
-            gitScope: .modified,
+            changedFilesOnly: true,
             explanation: "Finds sidebar swipe handling"
         )
         #expect(proposal != nil)
@@ -479,15 +479,15 @@ struct InterfaceIntelligenceTests {
         #expect(proposal?.clauses[1].tool == .text)
         #expect(proposal?.proposedQuery.contentScope == .code)
         // The question doesn't mention Git, so the model's Git filter is dropped.
-        #expect(proposal?.proposedQuery.gitScope == .all)
+        #expect(proposal?.proposedQuery.changedFilesOnly == false)
 
         let gitQuestion = SearchProposalValidator.validatePlan(
             question: "where did I touch swipe in my uncommitted changes",
             clauses: [SearchPlanClause(tool: .text, query: "swipe")],
-            gitScope: .modified,
+            changedFilesOnly: true,
             explanation: ""
         )
-        #expect(gitQuestion?.proposedQuery.gitScope == .modified)
+        #expect(gitQuestion?.proposedQuery.changedFilesOnly == true)
     }
 
     @Test func chatContextSuggestionsRejectInventedCandidatesAndUnavailableFallsBack() async {
