@@ -1994,6 +1994,17 @@ struct ChatView: View {
                             },
                             onSelectEffort: { level in
                                 window.chats.update(chatID) { $0.effort = level ?? AgentModelOption.defaultValue }
+                            },
+                            codexSandbox: window.configuredCodexSandbox,
+                            onSelectPermission: { level in
+                                window.chats.update(chatID) {
+                                    $0.permission = level
+                                    $0.sessionGrants.removeAll()
+                                }
+                            },
+                            onOpenSettings: {
+                                composer.choosingModel = false
+                                window.showSettings(focusKey: SettingKey.agentPermissionLevel.rawValue)
                             }
                         )
                     }
@@ -2026,8 +2037,6 @@ struct ChatView: View {
 
     private var composerPickers: some View {
         HStack(alignment: .center, spacing: 8) {
-            // The model label is right-aligned in a fixed width, so its spare room borders empty
-            // space on the left and the permission menu and Send never move while the effort changes.
             if let session {
                 ChatModelPicker(window: window, composer: composer, session: session,
                                 composerSpace: Self.composerSpace,
@@ -2042,7 +2051,6 @@ struct ChatView: View {
             if let session, session.provider.agentProvider != nil, let profile = window.chatProfileName(session) {
                 ChatProfileLabel(name: profile) { window.showProfileSettings() }
             }
-            permissionMenu
         }
     }
 
@@ -2077,29 +2085,6 @@ struct ChatView: View {
             .accessibilityLabel(session?.isRunning == true
                                 ? (session.map(window.willSteerChat) == true ? "Send into running reply" : "Queue follow-up")
                                 : "Send")
-        }
-    }
-
-    /// The permission level for the next message.
-    @ViewBuilder
-    private var permissionMenu: some View {
-        if let session {
-            ChatPermissionMenu(
-                permission: session.permission,
-                provider: session.provider,
-                codexSandbox: window.configuredCodexSandbox,
-                onSelect: { level in
-                    window.chats.update(chatID) {
-                        if $0.permission != level {
-                            $0.permission = level
-                            $0.sessionGrants.removeAll()
-                        }
-                    }
-                },
-                onOpenSettings: {
-                    window.showSettings(focusKey: SettingKey.agentPermissionLevel.rawValue)
-                }
-            )
         }
     }
 }
@@ -2681,7 +2666,7 @@ extension AgentModelStore {
     }
 }
 
-/// The composer's model button ("Opus 5.5 · High"): opens the shared `ChatModelPopover` with the
+/// The composer's model button ("Opus 5.5 · Ask"): opens the shared `ChatModelPopover` with the
 /// CLI's models and a thinking-effort slider. The choice applies from the next message on, also mid-chat.
 private struct ChatModelPicker: View {
     @ObservedObject var window: WorkspaceWindowModel
@@ -2695,37 +2680,21 @@ private struct ChatModelPicker: View {
     var body: some View {
         let current = window.chatModel(session)
         let refreshKey = "\(composer.choosingModel)|\(window.chatPlace(session).title)|\(window.chatProfileName(session) ?? "")"
-        Button(action: onToggle) {
-            // Sized for the widest effort of this model, so dragging the slider changes only the
-            // text and doesn't jitter the message field.
-            ZStack(alignment: .trailing) {
-                ForEach(ChatModelLabel.labels(current.option, session.provider), id: \.self) {
-                    Text($0).lineLimit(1).hidden()
+        ChatModelButton(session: session, model: current.option, effort: current.effort, action: onToggle)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(composerSpace)) } action: { onFrameChange($0) }
+            .task(id: refreshKey) {
+                if window.chatPlace(session).host != .thisMac {
+                    window.refreshHostModels(for: session, allProviders: composer.choosingModel && session.canChangeProvider)
+                    return
                 }
-                Text(ChatModelLabel.label(current.option, current.effort, session.provider))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
+                    await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
+                }
+                for provider in [ChatProvider.claude, .antigravity]
+                where session.provider == provider || (composer.choosingModel && session.canChangeProvider) {
+                    await store.refreshCatalogAfterUpdate(of: provider, using: window)
+                }
             }
-        }
-        .buttonStyle(.borderless)
-        .fixedSize(horizontal: false, vertical: true)
-        .layoutPriority(-1)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(composerSpace)) } action: { onFrameChange($0) }
-        .help("Provider, model and thinking effort for the next message")
-        .accessibilityLabel("Model: \(current.option.displayName), effort \(AgentModelOption.effortLabel(current.effort))")
-        .task(id: refreshKey) {
-            if window.chatPlace(session).host != .thisMac {
-                window.refreshHostModels(for: session, allProviders: composer.choosingModel && session.canChangeProvider)
-                return
-            }
-            if session.provider == .codex || (composer.choosingModel && session.canChangeProvider) {
-                await store.refreshCodexCatalog(codexHome: window.agentProfile?.configFolder(for: .codex))
-            }
-            for provider in [ChatProvider.claude, .antigravity]
-            where session.provider == provider || (composer.choosingModel && session.canChangeProvider) {
-                await store.refreshCatalogAfterUpdate(of: provider, using: window)
-            }
-        }
     }
 }
 

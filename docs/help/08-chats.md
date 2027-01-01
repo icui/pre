@@ -6,7 +6,9 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host and branch. The chat’s header [names the host](#chat-on-a-host).
 
-New chats use the agent, model and permission level in **Settings → Agents**. Tap the model button beside the message field to choose an agent, a model from the host’s installed CLI, or a thinking effort level, or tap **Configure Models…** to show or hide models. Tap the permission menu beside it to choose the permission level for the next message. To switch accounts, choose a [host profile](#remote-host-profiles) under **Settings → Agents → Profiles**. The choice applies to the project on that host, and changing accounts starts a new session with recent chat history. When the profile isn't the default, its name appears beside the model button; tap it to open those settings.
+New chats use the agent, model and permission level in **Settings → Agents**. The capsule beside the message field shows the model and permission level. Tap it to choose an agent or model, adjust **Thinking effort** when available, or change **Permissions**. Use the sliders button at the top of the picker to show or hide models.
+
+To switch accounts, choose a [host profile](#remote-host-profiles) under **Settings → Agents → Profiles**. The choice applies to the project on that host, and changing accounts starts a new session with recent chat history. When the profile isn't the default, its name appears beside the model button; tap it to open those settings.
 
 Press Return to send your message, or Shift-Return on a hardware keyboard to start a new line. Touch and hold a message or reply to select part of its text and copy it. In a table, touch and hold a cell to copy the whole cell.
 
@@ -155,10 +157,7 @@ Press **⌘F** in a chat to use the same find bar as the editor (**Match Case**,
 
 ## Permissions, skills and providers
 
-Two controls beside the message field decide who answers and what it is allowed to do:
-
-- Use the **model button** to choose a **Claude Code**, **Codex**, or **Antigravity** model.
-- Use the **permission menu** to set what the agent may do on the next message:
+Tap the capsule beside the message field to choose a **Claude Code**, **Codex**, or **Antigravity** model. Open **Permissions** to compare what each level allows for that agent. Selecting a different level clears session approvals and applies to the next message. Choose **Allow Full Access** to confirm Full Access, or **Cancel** to keep your current level.
 
 | Permission | Runs without asking | Asks for approval |
 | --- | --- | --- |
@@ -172,7 +171,7 @@ When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow
 
 When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including at the **Plan** permission level.
 
-In the model picker, choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available below the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically.
+In the model picker, tap the sliders button (**Configure Models…**) at the top right. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available above the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically.
 
 Permissions are enforced per provider:
 
@@ -225,7 +224,7 @@ When Claude starts a command in the background and ends its reply, the chat look
 
 ### Model and thinking effort
 
-The model button shows the model the next message uses, such as **Fable 5.2 · High**, or **Claude** for Claude Code's default. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install. It updates when Claude starts, and when you open a Claude chat or the model picker after updating Claude Code. Until Claude first reports its models, it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
+The model button shows the model the next message uses, such as **Fable 5.2 · Ask**, or **Claude** for Claude Code's default. Click it to pick a model and drag the **Thinking effort** slider. The list comes from your Claude Code install. It updates when Claude starts, and when you open a Claude chat or the model picker after updating Claude Code. Until Claude first reports its models, it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
 
 A new chat starts with **Settings → Agents → Claude Model** and **Claude Reasoning Effort** when set.
 

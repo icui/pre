@@ -267,10 +267,51 @@ public enum ChatModelLabel {
         let name = model.isDefault && provider.agentProvider != nil ? provider.shortName : model.displayName
         return effort.map { "\(name) · \(AgentModelOption.effortLabel($0))" } ?? name
     }
+}
 
-    /// Every label the button can show for `model`, used to stabilize button width while dragging effort.
-    public static func labels(_ model: AgentModelOption, _ provider: ChatProvider) -> [String] {
-        [label(model, nil, provider)] + model.effortLevels.map { label(model, $0, provider) }
+/// The composer keeps the active permission visible while effort stays inside the picker.
+public struct ChatModelButton: View {
+    let name: String
+    let permission: AgentPermissionLevel
+    let effort: String?
+    let action: () -> Void
+
+    public init(session: ChatSession, model: AgentModelOption, effort: String?, action: @escaping () -> Void) {
+        name = ChatModelLabel.label(model, nil, session.provider)
+        permission = session.permission
+        self.effort = effort
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(name).fontWeight(.medium)
+                Text("·").foregroundStyle(.secondary)
+                Image(systemName: permission.symbolName)
+                    .foregroundStyle(permission == .fullAccess ? Color.orange : Color.secondary)
+                Text(permission.shortName).fixedSize()
+                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .font(.subheadline)
+            .padding(.horizontal, 10)
+            #if os(iOS)
+            .padding(.vertical, 7)
+            #else
+            .padding(.vertical, 4)
+            #endif
+            .background(.secondary.opacity(0.12), in: Capsule())
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #endif
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(-1)
+        .help("Choose model, thinking effort and permissions")
+        .accessibilityLabel("Model: \(name), effort \(AgentModelOption.effortLabel(effort)), permissions: \(permission.displayName)")
     }
 }
 
@@ -294,6 +335,9 @@ public struct ChatModelPopover: View {
     public let effort: String?
     @ObservedObject public var store: AgentModelStore
     public let onSelectModel: (ChatProvider, AgentModelOption) -> Void
+    let codexSandbox: CodexSandboxMode
+    let onSelectPermission: (AgentPermissionLevel) -> Void
+    let onOpenSettings: () -> Void
     public let onSelectEffort: (String?) -> Void
 
     public init(
@@ -303,7 +347,10 @@ public struct ChatModelPopover: View {
         effort: String?,
         store: AgentModelStore = .shared,
         onSelectModel: @escaping (ChatProvider, AgentModelOption) -> Void,
-        onSelectEffort: @escaping (String?) -> Void
+        onSelectEffort: @escaping (String?) -> Void,
+        codexSandbox: CodexSandboxMode,
+        onSelectPermission: @escaping (AgentPermissionLevel) -> Void,
+        onOpenSettings: @escaping () -> Void
     ) {
         self.session = session
         self.scope = scope
@@ -312,6 +359,9 @@ public struct ChatModelPopover: View {
         self.store = store
         self.onSelectModel = onSelectModel
         self.onSelectEffort = onSelectEffort
+        self.codexSandbox = codexSandbox
+        self.onSelectPermission = onSelectPermission
+        self.onOpenSettings = onOpenSettings
     }
 
     private final class PickerState: ObservableObject {
@@ -324,7 +374,7 @@ public struct ChatModelPopover: View {
 
     @StateObject private var state = PickerState()
 
-    private static let maxPopoverHeight: CGFloat = 354
+    private static let maxPopoverHeight: CGFloat = 500
     private static let topScrollMargin: CGFloat = 10
 
     private var visibleProviders: [ChatProvider] {
@@ -353,7 +403,7 @@ public struct ChatModelPopover: View {
         let anyModelHasEffort = providers.contains { provider in
             models(for: provider).contains { !$0.effortLevels.isEmpty }
         }
-        let showEffort = !state.configuring && !current.effortLevels.isEmpty
+        let showEffort = !current.effortLevels.isEmpty
         // Keep the popover's total height steady when switching between models with and without effort:
         // applying maxHeight outside the safeAreaBars caps long lists to one height, and minHeight
         // reserves the effort controls' room on short lists that mix effort and non-effort models.
@@ -401,6 +451,13 @@ public struct ChatModelPopover: View {
                 if isRefreshing {
                     ProgressView().controlSize(.small)
                 }
+                if state.configuring {
+                    Button("Done") { state.configuring = false }
+                } else {
+                    Button("Configure Models…", systemImage: "slider.horizontal.3") { state.configuring = true }
+                        .labelStyle(.iconOnly)
+                        .help("Configure Models…")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
@@ -408,40 +465,56 @@ public struct ChatModelPopover: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.topBarHeight != $0 { state.topBarHeight = $0 } }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                if showEffort {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Thinking effort").font(.headline)
-                            Spacer()
-                            Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
+            if !state.configuring {
+                VStack(alignment: .leading, spacing: 10) {
+                    if showEffort {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("Thinking effort").font(.headline)
+                                Spacer()
+                                Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
+                            }
+                            HStack {
+                                Text("Default").font(.caption).frame(minWidth: 42, alignment: .leading)
+                                Slider(value: Binding(
+                                    get: { Double(stops.firstIndex(of: effort) ?? 0) },
+                                    set: { value in
+                                        let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
+                                        onSelectEffort(level)
+                                    }), in: 0...Double(stops.count - 1), step: 1) {
+                                    Text("Thinking effort")
+                                }
+                                .labelsHidden()
+                                Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption).frame(minWidth: 28, alignment: .trailing)
+                            }
                         }
-                        Slider(value: Binding(
-                            get: { Double(stops.firstIndex(of: effort) ?? 0) },
-                            set: { value in
-                                let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
-                                onSelectEffort(level)
-                            }), in: 0...Double(stops.count - 1), step: 1) {
-                            Text("Thinking effort")
-                        } minimumValueLabel: {
-                            Text("Default").font(.caption)
-                        } maximumValueLabel: {
-                            Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption)
-                        }
-                        .labelsHidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height + 10 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
                     }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height + 10 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
+                    ChatPermissionMenu(permission: session.permission, provider: session.provider,
+                                       codexSandbox: codexSandbox, onSelect: onSelectPermission,
+                                       onOpenSettings: onOpenSettings)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height + 24 } action: {
+                            if state.baseBottomBarHeight != $0 { state.baseBottomBarHeight = $0 }
+                        }
                 }
-                Button(state.configuring ? "Done" : "Configure Models…") { state.configuring.toggle() }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height + 18 } action: {
-                        if state.baseBottomBarHeight != $0 { state.baseBottomBarHeight = $0 }
-                    }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background {
+                    Rectangle().fill(.regularMaterial)
+                        .padding(.top, -12)
+                        .mask {
+                            VStack(spacing: 0) {
+                                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 12)
+                                Color.black
+                            }
+                            .padding(.top, -12)
+                        }
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
         }
-        .frame(width: 300)
+        .frame(width: 344)
         .frame(minHeight: minPopoverHeight, maxHeight: Self.maxPopoverHeight)
     }
 
@@ -471,53 +544,62 @@ public struct ChatModelPopover: View {
     }
 }
 
-/// Shared permission-level menu for the chat composer on Mac and iPad.
-public struct ChatPermissionMenu: View {
-    public let permission: AgentPermissionLevel
-    public let provider: ChatProvider
-    public let codexSandbox: CodexSandboxMode
-    public let onSelect: (AgentPermissionLevel) -> Void
-    public let onOpenSettings: (() -> Void)?
+private struct ChatPermissionMenu: View {
+    let permission: AgentPermissionLevel
+    let provider: ChatProvider
+    let codexSandbox: CodexSandboxMode
+    let onSelect: (AgentPermissionLevel) -> Void
+    let onOpenSettings: () -> Void
 
-    public init(
-        permission: AgentPermissionLevel,
-        provider: ChatProvider,
-        codexSandbox: CodexSandboxMode = .workspaceWrite,
-        onSelect: @escaping (AgentPermissionLevel) -> Void,
-        onOpenSettings: (() -> Void)? = nil
-    ) {
-        self.permission = permission
-        self.provider = provider
-        self.codexSandbox = codexSandbox
-        self.onSelect = onSelect
-        self.onOpenSettings = onOpenSettings
+    private final class Confirmation: ObservableObject {
+        @Published var pending = false
     }
 
-    public var body: some View {
-        Menu {
-            ForEach(AgentPermissionLevel.allCases) { level in
-                // A toggle gets the menu's own checkmark column, so every row stays aligned.
-                Toggle(isOn: Binding(get: { permission == level }, set: { _ in onSelect(level) })) {
-                    Text(level.displayName)
-                    Text(level.summary(on: provider, codexSandbox: codexSandbox))
+    @StateObject private var confirmation = Confirmation()
+
+    var body: some View {
+        if confirmation.pending {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(AgentPermissionLevel.fullAccess.summary(on: provider, codexSandbox: codexSandbox))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Cancel", role: .cancel) { confirmation.pending = false }
+                    Spacer()
+                    Button("Allow Full Access", role: .destructive) {
+                        confirmation.pending = false
+                        onSelect(.fullAccess)
+                    }
                 }
             }
-            if let onOpenSettings {
-                Divider()
-                Button("Permission Settings…", action: onOpenSettings)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: permission.symbolName)
-                Text(permission.shortName)
+        } else {
+            HStack {
+                Text("Permissions").font(.headline)
+                Spacer()
+                Menu {
+                    ForEach(AgentPermissionLevel.allCases) { level in
+                        Toggle(isOn: Binding(get: { permission == level }, set: { selected in
+                            guard selected, level != permission else { return }
+                            if level == .fullAccess {
+                                confirmation.pending = true
+                            } else {
+                                onSelect(level)
+                            }
+                        })) {
+                            Text(level.displayName)
+                            Text(level.summary(on: provider, codexSandbox: codexSandbox))
+                        }
+                    }
+                    Divider()
+                    Button("Permission Settings…", action: onOpenSettings)
+                } label: {
+                    Label(permission.displayName, systemImage: permission.symbolName)
+                }
+                .fixedSize()
+                .accessibilityLabel("Permissions")
+                .accessibilityValue(permission.displayName)
             }
         }
-        #if os(macOS)
-        .menuStyle(.borderlessButton)
-        #endif
-        .fixedSize()
-        .help("Permission: \(permission.displayName) — \(permission.summary(on: provider, codexSandbox: codexSandbox))")
-        .accessibilityLabel("Permission")
     }
 }
 

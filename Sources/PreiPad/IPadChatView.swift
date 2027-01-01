@@ -426,22 +426,9 @@ struct IPadChat: View {
         let resolved = model.chatModel(session)
         let scope = model.chatModelScope(session)
         return HStack(alignment: .center, spacing: 8) {
-            Button {
+            ChatModelButton(session: session, model: resolved.option, effort: resolved.effort) {
                 choosingModel.toggle()
-            } label: {
-                ZStack(alignment: .trailing) {
-                    ForEach(ChatModelLabel.labels(resolved.option, session.provider), id: \.self) {
-                        Text($0).lineLimit(1).hidden()
-                    }
-                    Text(ChatModelLabel.label(resolved.option, resolved.effort, session.provider))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
             }
-            .buttonStyle(.plain)
-            .fixedSize(horizontal: false, vertical: true)
-            .layoutPriority(-1)
-            .accessibilityLabel("Model: \(resolved.option.displayName), effort \(AgentModelOption.effortLabel(resolved.effort))")
             // On iOS this is the popover's own edge, so a bottom arrow opens it above the composer.
             .popover(isPresented: $choosingModel, arrowEdge: .bottom) {
                 ChatModelPopover(
@@ -461,26 +448,23 @@ struct IPadChat: View {
                     },
                     onSelectEffort: { level in
                         update { $0.effort = level ?? AgentModelOption.defaultValue }
+                    },
+                    codexSandbox: model.settings.codexSandbox,
+                    onSelectPermission: { level in
+                        update {
+                            $0.permission = level
+                            $0.sessionGrants.removeAll()
+                        }
+                    },
+                    onOpenSettings: {
+                        choosingModel = false
+                        model.showAgentSetting(SettingKey<String>.agentPermissionLevel.rawValue)
                     }
                 )
             }
             if session.provider.agentProvider != nil, let profileName {
                 ChatProfileLabel(name: profileName) { model.showSettings(.profiles) }
             }
-            ChatPermissionMenu(
-                permission: session.permission,
-                provider: session.provider,
-                codexSandbox: model.settings.codexSandbox,
-                onSelect: { level in
-                    update {
-                        if $0.permission != level {
-                            $0.permission = level
-                            $0.sessionGrants.removeAll()
-                        }
-                    }
-                },
-                onOpenSettings: { model.showAgentSetting(SettingKey<String>.agentPermissionLevel.rawValue) }
-            )
         }
     }
 
