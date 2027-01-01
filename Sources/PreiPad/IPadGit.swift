@@ -812,7 +812,10 @@ extension IPadModel: GitChangesModel {
     }
 
     var configuredDefaultBranch: String? { settings.configuredDefaultBranch }
-    var mergesOnHost: Bool { selectedProject.flatMap { library.project($0)?.runHost } != nil }
+    var mergeHostStatus: GitMergeHostStatus? {
+        guard let git, let host = runHost?.id else { return nil }
+        return hostBranches?.mergeHostStatus(in: git, on: host) ?? .init(mayHaveNewCommits: true)
+    }
 
     func performMerge(into target: String) async throws -> BranchMerge? {
         guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }

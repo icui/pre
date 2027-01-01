@@ -160,8 +160,9 @@ final class IPadModel: ObservableObject {
                 self?.chats.markReviewed(committedIn: $0.branch, on: $0.host)
                 self?.saveChats()
             }
+            comparisonSubscription = hostBranches?.branchComparisonChanges.sink { [weak self] in self?.objectWillChange.send() }
             countSubscription = hostBranches?.changeCount(for: $git).sink { [weak self] in self?.remoteChangeCount = $0 }
-            branchSubscription = $git.map { [$0?.root.path, $0?.checkedOutBranch, $0?.status.oid] }
+            branchSubscription = $git.map { [$0?.root.path, $0?.checkedOutBranch, $0?.status.oid, $0?.baseRelation?.base] }
                 .removeDuplicates()
                 .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
                 .sink { [weak self] _ in self?.refreshRunHost() }
@@ -171,6 +172,7 @@ final class IPadModel: ObservableObject {
     /// The branches of this project on hosts, and the one transfer going on.
     private(set) var hostBranches: HostBranchSync?
     @Published private(set) var remoteChangeCount = 0
+    private var comparisonSubscription: AnyCancellable?
     private var countSubscription: AnyCancellable?
     private var branchSubscription: AnyCancellable?
     /// Nil until remote builds: runs end with an explanation (`PendingHostRunner`).
@@ -318,7 +320,8 @@ final class IPadModel: ObservableObject {
     func hostBranchContext(_ root: URL) -> HostBranchContext? {
         #if canImport(PreGit)
         let service = EmbeddedGitService(root: root, signature: Self.commitSignature, credentials: gitCredentials, ssh: Self.gitSSH)
-        return HostBranchContext(root: root, service: service, defaultBranch: settings.configuredDefaultBranch, gitHost: selectedProject.flatMap { library.project($0)?.runHost },
+        return HostBranchContext(root: root, service: service, defaultBranch: settings.configuredDefaultBranch,
+                                 mergeBaseBranch: git?.baseRelation?.base, gitHost: selectedProject.flatMap { library.project($0)?.runHost },
                                  drafts: { [weak self] in Set((self?.unsavedDrafts(in: root) ?? [:]).keys) },
                                  // Nothing runs on an iPad itself, so its checkouts are never busy.
                                  holder: { [weak self] branch in
@@ -680,6 +683,7 @@ final class IPadModel: ObservableObject {
     func scenePhaseChanged(_ phase: ScenePhase) {
         for model in workspaces?.all ?? [self] {
             if phase == .active {
+                model.refreshRunHost()
                 model.resumeHostTerminals()
                 model.noteChatActivity()
             } else {

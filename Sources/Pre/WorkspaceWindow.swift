@@ -326,8 +326,9 @@ final class WorkspaceWindowModel: ObservableObject {
         plan.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         $chats.map(PlanStepChat.linked).removeDuplicates().sink { [plan] in plan.stepChats = $0 }.store(in: &subscriptions)
         connectHostBranches()
+        hostBranches.branchComparisonChanges.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
         hostBranches.changeCount(for: $git).assign(to: &$remoteChangeCount)
-        $git.map { [$0?.root.path, $0?.checkedOutBranch, $0?.status.oid] }
+        $git.map { [$0?.root.path, $0?.checkedOutBranch, $0?.status.oid, $0?.baseRelation?.base] }
             .combineLatest(RunDestinations.shared.$store, ExecutionHostsModel.shared.$list)
             .removeDuplicates { $0 == $1 }
             .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
@@ -2983,6 +2984,7 @@ private struct CheckoutWindow: View {
             if let window = note.object as? NSWindow, window === model.window {
                 WorkspaceRegistry.shared.noteActive(model)
                 model.refreshGit()
+                model.refreshChosenHost()
             }
         }
         .onChange(of: model.git?.changes(remoteCount: model.remoteChangeCount)) { refreshEntries() }

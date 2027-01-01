@@ -62,6 +62,17 @@ public struct BranchMerge: Equatable, Sendable {
     }
 }
 
+/// What the selected host can contribute to a merge, and whether the current branch needs a commit there.
+public struct GitMergeHostStatus: Equatable, Sendable {
+    public let mayHaveNewCommits: Bool
+    public let hasUncommittedChanges: Bool
+
+    public init(mayHaveNewCommits: Bool, hasUncommittedChanges: Bool = false) {
+        self.mayHaveNewCommits = mayHaveNewCommits
+        self.hasUncommittedChanges = hasUncommittedChanges
+    }
+}
+
 /// What the current branch and its base have of each other, among the commits on this device.
 public struct GitBaseRelation: Equatable, Sendable {
     public let base: String
