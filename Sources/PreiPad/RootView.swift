@@ -48,8 +48,6 @@ struct RootView: View {
             EntrySidebar()
         } detail: {
             MainAreaView()
-                .workspaceFade(model.workspaces)
-                .id(ObjectIdentifier(model))
         }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .onChange(of: model.columnVisibility) { _, visibility in

@@ -37,8 +37,13 @@ A focused SwiftTerm view can also trigger a responder lookup cycle when reattach
 
 ## Workspace strip
 
-- A workspace switch replaces the Mac window's views (`.id` on the active model), which cuts off SwiftUI animations. `WorkspaceSwitcher`, owned by `ProjectWorkspaces`, steps its own springs from a display link, so new views continue the motion. On iPad only the main area is replaced; put new per-workspace window views in `RootView` behind `.id(ObjectIdentifier(model))` if they hold state.
+- A workspace switch replaces the Mac window's views (`.id` on the active model), which cuts off SwiftUI animations. `WorkspaceSwitcher`, owned by `ProjectWorkspaces`, steps its own springs from a display link, so new views continue the motion. On iPad the split view stays; put new per-workspace window views in `RootView` behind `.id(ObjectIdentifier(model))` if they hold state.
 - Sidebar rows change in place. On iPad one `List` serves every workspace (no `.id`), and `SidebarListHost` adds a `CATransition` fade to its collection view in the update that changes the workspace. SwiftUI's own row animations (`.animation(value:)`, a transaction) ran on some launches and not others. Core Animation stores any transition under `kCATransition`, whatever key you pass. On the Mac the list is rebuilt, so only `arrivingSidebarRows` fade in.
-- Keeping hidden workspaces' views alive didn't remove the pause of a switch: it became several shorter ones during the swipe, much of it UIKit's focus search over the hidden views.
+- On iPad, `WorkspaceLayers` keeps the panes of up to four visited workspaces built and crossfades them. In a release simulator build, panes start to show about 120 ms after a tap instead of 200. Keep these true:
+  - A switch must not change a layer's environment or zIndex (both update every nested view), and a hidden layer stays at 0.001 opacity: at 0, SwiftUI removes it from the window.
+  - Panes don't get `onAppear` or `onDisappear` on a switch. Use `CardWindow.isHidden` for anything that depends on being seen, such as marking a chat read, and turn off a pane's keyboard shortcuts while it is hidden.
+  - The toolbar belongs to `toolbarOwner`, which follows once the motion ends. Until then the navigation bar takes no touches.
+  - Don't build unvisited workspaces ahead: some panes contact hosts as they're built.
+  - To judge the delay, measure the time from `activate` until `reveal` passes 0.1, not only the longest frame.
 - A display link sends no frames while the screen is locked or asleep. Anything that starts invisible and fades in needs a fallback that jumps to the end.
 - In the iPad sidebar, colors in a `safeAreaBar` are added to the background and look washed out. `.environment(\.backgroundMaterial, nil)` stops that; a `Menu`'s label ignores it, so draw its background outside the menu.

@@ -2067,6 +2067,7 @@ extension IPadModel: CheckoutModel {
         child.workspaces = workspaces
         projects.windows.add(child)
         child.loadWorkspace(Identity(id))
+        child.cards.window.isHidden = true
         return child
     }
     func addCheckout(_ url: URL, branch: String, start: String?) async throws {
@@ -2101,9 +2102,20 @@ extension IPadModel: CheckoutModel {
     }
     func refreshCheckout() { refreshGit() }
     func closeCheckout() { disconnect() }
+    func windowSettled() { cards.window.navigationBar?.isUserInteractionEnabled = true }
     func adoptWindow(from previous: IPadModel) {
-        columnVisibility = previous.columnVisibility
-        cards.window.isFullScreen = previous.cards.window.isFullScreen
+        // Its panes stay in the window, so they'd keep the keyboard too.
+        previous.cards.window.canvas?.window?.endEditing(true)
+        // Until the toolbar follows, its buttons would act on the previous workspace.
+        previous.cards.window.navigationBar?.isUserInteractionEnabled = false
+        previous.cards.window.isHidden = true
+        cards.window.isHidden = false
+        if columnVisibility != previous.columnVisibility { columnVisibility = previous.columnVisibility }
+        // The toolbar picks what fits by this, before the first layout here reports it.
+        if canvasFrame.isEmpty { canvasFrame = previous.canvasFrame }
+        if cards.window.isFullScreen != previous.cards.window.isFullScreen {
+            cards.window.isFullScreen = previous.cards.window.isFullScreen
+        }
         // The sidebar's list outlives the switch, so it doesn't release this itself.
         previous.holdSidebarOrder(false)
     }

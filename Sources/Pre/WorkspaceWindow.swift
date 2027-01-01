@@ -3228,6 +3228,7 @@ extension WorkspaceWindowModel: CheckoutModel {
             return entry.id
         })
     }
+    func windowSettled() {}
     func loadCheckout(_ url: URL, id: UUID) throws -> WorkspaceWindowModel {
         let model = WorkspaceWindowModel()
         model.workspaces = workspaces

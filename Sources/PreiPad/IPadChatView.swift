@@ -9,6 +9,7 @@ struct IPadChat: View {
     @EnvironmentObject private var model: IPadModel
     @ObservedObject private var modelStore = AgentModelStore.shared
     @ObservedObject private var hostSkills = HostSkillStore.shared
+    @Environment(CardWindow.self) private var window
     let id: String
     @State private var expanded: Set<UUID> = []
     @State private var choosingModel = false
@@ -46,7 +47,7 @@ struct IPadChat: View {
                         .padding(16)
                 }
             }
-            .onAppear { model.chats.markRead([id]) }
+            .onChange(of: window.isHidden, initial: true) { if !window.isHidden { model.chats.markRead([id]) } }
             .quickLookPreview($shownImage)
         }
     }
@@ -492,7 +493,7 @@ struct IPadChat: View {
                     Image(systemName: "stop.circle.fill").font(.title2)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(".", modifiers: .command)
+                .keyboardShortcut(window.isHidden ? nil : KeyboardShortcut(".", modifiers: .command))
                 .accessibilityLabel("Stop")
             }
             Button {
