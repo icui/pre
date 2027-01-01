@@ -8,6 +8,8 @@ import SwiftUI
 struct CodeJump: Equatable {
     var id: AnyHashable = UUID()
     let range: NSRange
+    /// Shows the task problems on this line in a popover after the jump.
+    var problemLine: Int?
 }
 
 /// A code file's text with the Mac editor's syntax colors and line numbers. Lines always wrap.
@@ -16,6 +18,8 @@ struct CodeTextView: UIViewRepresentable {
     let fileName: String
     let settings: ResolvedSettings
     var jump: CodeJump?
+    /// Task problems in this file; their line numbers take the severity color.
+    var problems: [TaskProblem] = []
     var selectionChanged: (NSRange) -> Void = { _ in }
     /// Receives the text after each edit; nil makes the view read only.
     var edited: ((String) -> Void)?
@@ -75,9 +79,10 @@ struct CodeTextView: UIViewRepresentable {
                 syntax.setLanguage(language, registry: registry)
             }
             container.showsLineNumbers = view.settings.bool(for: .editorLineNumbers, language: languageID)
+            container.gutter.problems = view.problems
             if let jump = view.jump, jump.id != jumpID {
                 jumpID = jump.id
-                container.show(jump.range)
+                container.show(jump.range, problemLine: jump.problemLine)
             }
         }
 
@@ -184,7 +189,7 @@ struct CodeTextView: UIViewRepresentable {
 
 /// The text view with the line numbers drawn over its left inset, so a drag that starts on the
 /// numbers scrolls too.
-final class CodeContainer: UIView {
+final class CodeContainer: UIView, UIGestureRecognizerDelegate, UIPopoverPresentationControllerDelegate {
     final class TextView: UITextView {
         var placed: (NSTextLayoutFragment) -> Void = { _ in }
         var didLayout: () -> Void = {}
@@ -214,6 +219,9 @@ final class CodeContainer: UIView {
     let textView = TextView(usingTextLayoutManager: true)
     let gutter = CodeGutter()
     private var pendingRange: NSRange?
+    private var pendingProblemLine: Int?
+    private var problemTask: Task<Void, Never>?
+    private weak var problemPopover: UIViewController?
 
     var showsLineNumbers = true {
         didSet { if showsLineNumbers != oldValue { updateGutter() } }
@@ -239,6 +247,9 @@ final class CodeContainer: UIView {
         gutter.clipsToBounds = true
         addSubview(textView)
         addSubview(gutter)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedProblemNumber))
+        tap.delegate = self
+        textView.addGestureRecognizer(tap)
         updateFont()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: CodeContainer, _) in view.updateFont() }
     }
@@ -270,8 +281,10 @@ final class CodeContainer: UIView {
     }
 
     /// Selects `range` and brings its line into view, once the view has a size.
-    func show(_ range: NSRange) {
+    func show(_ range: NSRange, problemLine: Int? = nil) {
         pendingRange = range
+        pendingProblemLine = problemLine
+        problemTask?.cancel()
         setNeedsLayout()
     }
 
@@ -297,6 +310,91 @@ final class CodeContainer: UIView {
                       textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
         if textView.contentOffset.y > end { textView.setContentOffset(CGPoint(x: 0, y: end), animated: false) }
         textView.scrollRangeToVisible(range)
+        if let line = pendingProblemLine {
+            pendingProblemLine = nil
+            showProblemsWhenSettled(atLine: line, offset: range.location)
+        }
+    }
+
+    // MARK: Problems
+
+    /// Waits for the opening animation, and for an alert that led here to go away: UIKit ignores a
+    /// popover presented over one.
+    private func showProblemsWhenSettled(atLine line: Int, offset: Int) {
+        problemTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Motion.duration + 0.1))
+            for _ in 0..<20 {
+                guard !Task.isCancelled, let self, self.window != nil else { return }
+                guard self.presenter?.presentedViewController != nil else { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard !Task.isCancelled else { return }
+            self?.showProblems(atLine: line, offset: offset)
+        }
+    }
+
+    private var presenter: UIViewController? {
+        var responder: UIResponder? = next
+        while let current = responder {
+            if let controller = current as? UIViewController { return controller }
+            responder = current.next
+        }
+        return nil
+    }
+
+    /// Points the popover at the wrapped row holding `offset`; the line's first row may be off screen.
+    private func showProblems(atLine line: Int, offset: Int) {
+        let matching = gutter.problems.filter { $0.line == line }.sorted { $0.severity.rank < $1.severity.rank }
+        guard !matching.isEmpty, let window, let presenter, presenter.presentedViewController == nil,
+              let manager = textView.textLayoutManager else { return }
+        let content = gutter.lines.contentRange(forLine: line, in: textView.textStorage.mutableString)
+        let start = min(max(offset, content.location), NSMaxRange(content))
+        guard let row = manager.segmentRect(for: NSRange(location: start, length: NSMaxRange(content) - start)) else { return }
+        let rect = CGRect(x: row.minX + textView.textContainerInset.left,
+                          y: row.minY + textView.textContainerInset.top - textView.contentOffset.y,
+                          width: max(row.width, 1), height: row.height).intersection(bounds)
+        guard !rect.isNull, !rect.isEmpty else { return }
+
+        let messages = ProblemMessages(problems: matching, width: min(ProblemMessages.width, window.bounds.width - 40))
+        let size = UIHostingController(rootView: messages)
+            .sizeThatFits(in: CGSize(width: ProblemMessages.width, height: .greatestFiniteMagnitude))
+        let host = UIHostingController(rootView: ScrollView { messages }.scrollBounceBehavior(.basedOnSize))
+        host.modalPresentationStyle = .popover
+        host.preferredContentSize = size
+        host.popoverPresentationController?.sourceView = self
+        host.popoverPresentationController?.sourceRect = rect
+        host.popoverPresentationController?.permittedArrowDirections = [.up, .down]
+        host.popoverPresentationController?.delegate = self
+        problemPopover = host
+        presenter.present(host, animated: true)
+    }
+
+    /// Stays a popover in a narrow window instead of becoming a sheet.
+    func adaptivePresentationStyle(for controller: UIPresentationController,
+                                   traitCollection: UITraitCollection) -> UIModalPresentationStyle { .none }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window == nil else { return }
+        problemTask?.cancel()
+        problemPopover?.dismiss(animated: false)
+    }
+
+    @objc private func tappedProblemNumber(_ tap: UITapGestureRecognizer) {
+        guard let line = gutter.problemLine(at: tap.location(in: gutter)) else { return }
+        let rowStart = CGPoint(x: textView.textContainerInset.left, y: tap.location(in: textView).y)
+        guard let position = textView.closestPosition(to: rowStart) else { return }
+        showProblems(atLine: line, offset: textView.offset(from: textView.beginningOfDocument, to: position))
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        gutter.problemLine(at: touch.location(in: gutter)) != nil
+    }
+
+    /// A tap on a problem's number shows its message instead of moving the cursor; drags still scroll.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        !(other is UIPanGestureRecognizer)
     }
 
     private func isOnScreen(_ y: CGFloat) -> Bool {
@@ -309,6 +407,9 @@ final class CodeContainer: UIView {
 final class CodeGutter: UIView {
     weak var textView: UITextView?
     var lines = LineIndex()
+    var problems: [TaskProblem] = [] {
+        didSet { if problems != oldValue { setNeedsDisplay() } }
+    }
 
     private static let leading: CGFloat = 10
     private static let trailing: CGFloat = 4
@@ -322,6 +423,15 @@ final class CodeGutter: UIView {
         return ceil(("8" as NSString).size(withAttributes: [.font: font]).width * CGFloat(digits)) + Self.leading + Self.trailing
     }
 
+    /// The line whose number is at `point`, if it has problems.
+    func problemLine(at point: CGPoint) -> Int? {
+        guard !problems.isEmpty, !isHidden, bounds.contains(point), let textView, let manager = textView.textLayoutManager else { return nil }
+        let y = point.y + textView.contentOffset.y - textView.textContainerInset.top
+        guard let fragment = manager.textLayoutFragment(for: CGPoint(x: 0, y: max(0, y))) else { return nil }
+        let line = lines.lineNumber(at: manager.offset(of: fragment.rangeInElement.location))
+        return problems.contains { $0.line == line } ? line : nil
+    }
+
     override func draw(_ rect: CGRect) {
         guard let textView, let manager = textView.textLayoutManager else { return }
         let font = font
@@ -330,8 +440,15 @@ final class CodeGutter: UIView {
 
         func draw(_ number: Int, _ line: CGRect, _ baseline: CGFloat) {
             let label = String(number) as NSString
+            let severity = problems.lazy.filter { $0.line == number }.map(\.severity).min { $0.rank < $1.rank }
+            let color: UIColor = switch severity {
+            case .error: .systemRed
+            case .warning: .systemOrange
+            case .info, nil: number == current ? .paneLabel : .paneTertiaryLabel
+            }
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: number == current ? UIColor.paneLabel : .paneTertiaryLabel,
+                .font: severity == nil ? font : .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .bold),
+                .foregroundColor: color,
             ]
             let width = label.size(withAttributes: attributes).width
             label.draw(at: CGPoint(x: bounds.width - Self.trailing - width, y: top + line.minY + baseline - font.ascender),

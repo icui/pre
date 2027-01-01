@@ -662,7 +662,7 @@ final class IPadModel: ObservableObject {
     // MARK: Projects
 
     @Published private(set) var revision = 0
-    @Published var searchTarget: (url: URL, match: SearchMatch)?
+    @Published var searchTarget: (url: URL, match: SearchMatch, showsProblems: Bool)?
     @Published var query = SearchQuery()
     private var reads: [URL: UUID] = [:]
 

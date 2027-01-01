@@ -214,7 +214,7 @@ struct IPadTaskView: View {
                         model.openTaskProblem(problem)
                     } label: {
                         HStack(spacing: 4) {
-                            Label(problem.fileURL.lastPathComponent + ":" + problem.locationLabel, systemImage: problem.severity.symbol)
+                            Label(problem.fileURL.lastPathComponent + ":" + problem.locationLabel, systemImage: problem.severity.symbolName)
                                 .font(.system(.caption, design: .monospaced))
                                 .labelStyle(SeverityLabelStyle(severity: problem.severity))
                             if problem.isStale {
@@ -296,7 +296,7 @@ struct IPadProblemsView: View {
                                 model.openTaskProblem(problem)
                             } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Image(systemName: problem.severity.symbol)
+                                    Image(systemName: problem.severity.symbolName)
                                         .foregroundStyle(problem.severity.color)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(problem.message.isEmpty ? problem.rawLine : problem.message)
@@ -361,24 +361,6 @@ private struct SeverityLabelStyle: LabelStyle {
         HStack(spacing: 4) {
             configuration.icon.foregroundStyle(severity.color)
             configuration.title.foregroundStyle(.primary)
-        }
-    }
-}
-
-extension TaskProblem.Severity {
-    var symbol: String {
-        switch self {
-        case .error: "xmark.circle.fill"
-        case .warning: "exclamationmark.triangle.fill"
-        default: "info.circle"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .error: .red
-        case .warning: .orange
-        default: .secondary
         }
     }
 }
@@ -562,7 +544,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                isPresented: Binding(get: { model.staleDiagnosticPrompt != nil }, set: { if !$0 { model.staleDiagnosticPrompt = nil } }),
                presenting: model.staleDiagnosticPrompt) { prompt in
             Button("Open at Line \(prompt.line)") {
-                model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, placement: prompt.placement)
+                model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, showsProblems: true, placement: prompt.placement)
             }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in

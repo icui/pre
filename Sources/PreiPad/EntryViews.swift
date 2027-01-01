@@ -236,11 +236,13 @@ struct FileContent: View {
         model.searchTarget = nil
         let text = buffer.text as NSString
         let match = target.match
-        let line = LineIndex(text).contentRange(forLine: match.line, in: text)
-        let range = NSRange(location: line.location + match.column - 1, length: match.utf16Length)
+        let range = NSRange(location: LineIndex(text).offset(line: match.line, column: match.column, in: text),
+                            length: match.utf16Length)
         guard NSMaxRange(range) <= text.length else { return }
-        jump = CodeJump(range: range)
+        jump = CodeJump(range: range, problemLine: target.showsProblems ? match.line : nil)
     }
+
+    private var problems: [TaskProblem] { model.problems.all.filter { $0.fileURL == url } }
 
     @ViewBuilder
     private var content: some View {
@@ -265,7 +267,7 @@ struct FileContent: View {
                 if model.previews.contains(url) {
                     TextFilePreview(url: url, text: buffer.text, root: model.workspace?.root)
                 } else if buffer.canWrite {
-                    CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump,
+                    CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump, problems: problems,
                                  selectionChanged: { model.noteSelection($0, in: url) },
                                  edited: { model.binding(for: url).wrappedValue = $0 })
                         .onChange(of: buffer.text) {
@@ -278,7 +280,7 @@ struct FileContent: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
                             .background(PaneColors.inputBackground)
                         Divider()
-                        CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump,
+                        CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump, problems: problems,
                                      selectionChanged: { model.noteSelection($0, in: url) })
                     }
                 }

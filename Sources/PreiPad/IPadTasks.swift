@@ -576,11 +576,11 @@ extension IPadModel {
 
     func openTaskProblem(_ problem: TaskProblem, placement: LinkPlacement = .automatic) {
         guard let run = taskRuns.run(problem.taskRunID) else {
-            openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
+            openProblem(problem.fileURL, line: problem.line, column: problem.column, showsProblems: true, placement: placement)
             return
         }
         guard let snapshot = run.baselineSnapshot else {
-            openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
+            openProblem(problem.fileURL, line: problem.line, column: problem.column, showsProblems: true, placement: placement)
             return
         }
         Task { [weak self] in
@@ -594,7 +594,7 @@ extension IPadModel {
                     placement: placement
                 )
             } else {
-                self.openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: placement)
+                self.openProblem(problem.fileURL, line: problem.line, column: problem.column, showsProblems: true, placement: placement)
             }
         }
     }
@@ -644,10 +644,13 @@ extension IPadModel {
     }
 
     /// Opens a reported location at its line, from task output, Problems or chat links.
-    func openProblem(_ url: URL, line: Int, column: Int?, placement: LinkPlacement = .automatic) {
+    /// `showsProblems` shows the task problems on that line in a popover after the jump.
+    func openProblem(_ url: URL, line: Int, column: Int?, showsProblems: Bool = false,
+                     placement: LinkPlacement = .automatic) {
+        let url = FileNode.canonical(url)
         previews.remove(url)
         searchTarget = (url, SearchMatch(line: line, column: column ?? 1, utf16Length: 0,
-                                         previewText: "", previewMatchStart: 0, previewMatchLength: 0))
+                                         previewText: "", previewMatchStart: 0, previewMatchLength: 0), showsProblems)
         openLink(entry(for: url, isDirectory: false), placement: placement)
     }
 
