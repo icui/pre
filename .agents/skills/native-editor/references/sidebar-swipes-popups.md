@@ -47,3 +47,4 @@ A focused SwiftTerm view can also trigger a responder lookup cycle when reattach
   - To judge the delay, measure the time from `activate` until `reveal` passes 0.1, not only the longest frame.
 - A display link sends no frames while the screen is locked or asleep. Anything that starts invisible and fades in needs a fallback that jumps to the end.
 - In the iPad sidebar, colors in a `safeAreaBar` are added to the background and look washed out. `.environment(\.backgroundMaterial, nil)` stops that; a `Menu`'s label ignores it, so draw its background outside the menu.
+- The blur of a `safeAreaBar` under a navigation bar extends only behind content SwiftUI draws itself. A bar holding just platform views or layers and clear buttons, like the workspace strip, is left out. A blank `Text(" ")` behind it is enough; `Color.clear` or a nearly clear color isn't (iPadOS 27.3).

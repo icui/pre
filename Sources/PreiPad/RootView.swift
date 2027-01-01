@@ -138,6 +138,8 @@ private struct EntrySidebar: View {
                     WorkspacePicker(group)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
+                        // The blur extends only behind a bar with something SwiftUI draws, and the pills are layers.
+                        .background { Text(" ").accessibilityHidden(true) }
                 }
             }
             // As on the Mac: a window shows the system's translucent sidebar material, which
