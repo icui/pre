@@ -40,8 +40,8 @@ public protocol GitChangesModel: ObservableObject {
     func performMerge(_ name: String) async throws -> BranchMerge.Phase?
     /// The `workspace.defaultBranch` setting, or nil to detect it.
     var configuredDefaultBranch: String? { get }
-    /// Whether branches are merged on a host chosen under Run On, which can have commits this device hasn't seen.
-    var mergesOnHost: Bool { get }
+    /// Whether the selected host may have more commits on this branch or its base.
+    var hostMayHaveNewCommits: Bool { get }
     /// Switches to `target` and merges the current branch into it. Returns once the window has read the result, or nil when it
     /// stopped and the person knows why.
     func performMerge(into target: String) async throws -> BranchMerge?
@@ -158,7 +158,7 @@ public struct GitCommitHost {
 struct BranchMergeItems: View {
     let repo: GitWorkspace
     let configuredDefaultBranch: String?
-    let mergesOnHost: Bool
+    let hostMayHaveNewCommits: Bool
     let update: (_ base: String) -> Void
     let sync: (_ base: String) -> Void
     let merge: (_ target: String) -> Void
@@ -167,8 +167,7 @@ struct BranchMergeItems: View {
         if let source = repo.checkedOutBranch, repo.operation == nil {
             let base = repo.baseBranch(configuredDefault: configuredDefaultBranch)
             if let base {
-                // A host's branches can be newer than the ones compared here, so nothing is ruled out with one chosen.
-                let relation = mergesOnHost ? nil : repo.baseRelation.flatMap { $0.base == base ? $0 : nil }
+                let relation = hostMayHaveNewCommits ? nil : repo.baseRelation.flatMap { $0.base == base ? $0 : nil }
                 item("Update from “\(base)”", isUpToDate: relation?.hasBase == true) { update(base) }
                     .help("Merge the latest commits of “\(base)” on this device into “\(source)”")
                 item("Sync “\(base)” and Merge", isUpToDate: relation?.isInBase == true) { sync(base) }
@@ -228,7 +227,7 @@ struct GitRepositoryBar<Model: GitChangesModel>: View {
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
-            BranchMergeItems(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch, mergesOnHost: model.mergesOnHost,
+            BranchMergeItems(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch, hostMayHaveNewCommits: model.hostMayHaveNewCommits,
                              update: { model.mergeBranch($0) }, sync: { model.syncAndMerge($0) },
                              merge: { model.mergeCurrentBranch(into: $0) })
                 .disabled(!model.canMergeCurrentBranch)

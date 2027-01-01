@@ -56,7 +56,8 @@ extension WorkspaceWindowModel {
     }
 
     func hostBranchContext(_ root: URL) -> HostBranchContext {
-        HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch, gitHost: runDestinationPreference.host.hostID,
+        HostBranchContext(root: root, service: hostGit(at: root), defaultBranch: configuredDefaultBranch,
+                          mergeBaseBranch: git?.baseRelation?.base, gitHost: runDestinationPreference.host.hostID,
                           drafts: { [weak self] in Set(self?.unsavedDrafts(in: root).keys.map { $0 } ?? []) },
                           isBusy: { [weak self] in
             guard let self, git?.root == root else { return false }
@@ -118,7 +119,10 @@ extension WorkspaceWindowModel {
     /// How to replace a workspace's host that was removed, for alerts.
     static let chooseRunHostHint = "Choose another place under Workspace › Run On."
 
-    var mergesOnHost: Bool { runDestinationPreference.host.hostID != nil }
+    var hostMayHaveNewCommits: Bool {
+        guard let git, let host = runDestinationPreference.host.hostID else { return false }
+        return hostBranches.mayHaveNewCommits(in: git, on: host)
+    }
 
     /// The host where this workspace's branches are merged and deleted, or nil for This Mac. One that was removed is never replaced by this Mac.
     func gitHost() throws -> ExecutionHostProfile? {

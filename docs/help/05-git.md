@@ -118,7 +118,7 @@ The branch menu in the title bar and **Changes** names the branch the current on
 
 - **Update from “main”** merges its latest commits on this device into your branch. To include commits from a remote, pull that branch first.
 - **Sync “main” and Merge** does the same, then merges your branch into `main`. You stay on your branch, and it's kept. If `main` is open in another workspace, its files update there. Nothing is pushed.
-- Either one is gray and says **Up to date** when it has nothing to bring over: your branch has the latest commit of `main`, or `main` has yours. With a host chosen under **Run On**, both stay available, as the host can have newer commits.
+- Either one is gray and says **Up to date** when it has nothing to bring over: your branch has the latest commit of `main`, or `main` has yours. With a **Run On** host, both actions stay available until Pre can check the host, if the check fails, or if either branch may have additional commits there. Pre checks again when you return to the window.
 - **Merge into** switches to any branch you pick, merges yours into it and keeps yours.
 
 While one of these runs, the branch button in the title bar shows a spinner, then a checkmark for a moment when it finishes. **Changes** shows the result.

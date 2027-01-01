@@ -617,6 +617,30 @@ import Testing
         #expect(try await s.git("status", "--porcelain") == "")
     }
 
+    @Test func branchMenuChecksTheBaseAndRequiresASuccessfulHostListing() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        _ = try await s.start()
+        try await s.git("switch", "-qc", "feature")
+        try await s.commit("feature", "feature.txt")
+        let service = s.context.service
+        let context = HostBranchContext(root: s.repo, service: service, mergeBaseBranch: "main", gitHost: s.host.id)
+        var repo = GitWorkspace(root: s.repo, status: try await service.status(), canTrashUntracked: false,
+                                commits: [], branches: ["main", "feature"])
+        repo.baseRelation = await service.baseRelation(in: repo, configuredDefault: nil)
+        #expect(repo.baseRelation?.hasBase == true)
+        #expect(s.sync.mayHaveNewCommits(in: repo, on: s.host.id))
+
+        await s.sync.refresh(context, on: s.host)
+        #expect(s.standing("main")?.relation == .equal)
+        #expect(!s.sync.mayHaveNewCommits(in: repo, on: s.host.id))
+
+        s.owner.shutdown()
+        await s.sync.refresh(context, on: s.host)
+        #expect(s.sync.problem(root: s.repo, host: s.host.id) != nil)
+        #expect(s.sync.mayHaveNewCommits(in: repo, on: s.host.id))
+    }
+
     @Test func anUnreachableHostNeverMergesOrDeletesHere() async throws {
         let s = try await Setup()
         defer { s.end() }

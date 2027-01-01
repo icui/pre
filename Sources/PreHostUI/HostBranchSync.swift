@@ -33,6 +33,8 @@ public struct HostBranchContext {
     let service: any GitService
     /// The repository's default branch, when it's known.
     let defaultBranch: String?
+    /// The base named in the current branch menu.
+    let mergeBaseBranch: String?
     /// The host chosen for this workspace, where its commits are made. Nil when that's this device.
     let gitHost: UUID?
     /// Files with unsaved edits, by repository-relative path.
@@ -44,11 +46,12 @@ public struct HostBranchContext {
     /// Another checkout on this device that has the branch, if any.
     let holder: (_ branch: String) -> HostBranchContext?
 
-    public init(root: URL, service: any GitService, defaultBranch: String? = nil, gitHost: UUID? = nil, drafts: @escaping () -> Set<String> = { [] },
+    public init(root: URL, service: any GitService, defaultBranch: String? = nil, mergeBaseBranch: String? = nil, gitHost: UUID? = nil, drafts: @escaping () -> Set<String> = { [] },
                 isBusy: @escaping () -> Bool = { false }, holder: @escaping (_ branch: String) -> HostBranchContext? = { _ in nil }, changeCheckout: CheckoutChange? = nil) {
         self.root = root
         self.service = service
         self.defaultBranch = defaultBranch
+        self.mergeBaseBranch = mergeBaseBranch
         self.gitHost = gitHost
         self.drafts = drafts
         self.isBusy = isBusy
@@ -238,6 +241,8 @@ public final class HostBranchSync: ObservableObject {
     @Published public var management: HostWorktreeManagement?
     /// What's happening now, by host.
     @Published public internal(set) var activity: [UUID: String] = [:]
+    // Preparing a run can populate just one worktree before the first complete listing.
+    @Published private var listedHosts: Set<Key> = []
     @Published private(set) var worktrees: [Key: [BranchWorktreeStatus]] = [:]
     /// By branch, as chats and merges compare others than the one checked out here.
     @Published private(set) var standings: [Key: [String: HostBranchStanding]] = [:]
@@ -320,6 +325,27 @@ public final class HostBranchSync: ObservableObject {
 
     public func problem(root: URL, host: UUID) -> String? { problems[Key(root: root, host: host)] }
     public func isCommitting(_ branch: String, on host: UUID) -> Bool { committing.contains(HostBranchPlace(host: host, branch: branch)) }
+
+    /// Use the device comparison unless a worktree could contribute commits of its own.
+    public func mayHaveNewCommits(in repo: GitWorkspace, on host: UUID) -> Bool {
+        let key = Key(root: repo.root, host: host)
+        guard listedHosts.contains(key), problems[key] == nil,
+              let current = repo.checkedOutBranch, let base = repo.baseRelation?.base else { return true }
+        return [current, base].contains { branch in
+            guard let tree = status(of: branch, root: repo.root, host: host) else { return false }
+            guard let head = tree.head else { return true }
+            if head.value == repo.status.oid { return false }
+            guard let known = standing(of: branch, root: repo.root, host: host), known.host == head else { return true }
+            return known.relation == .remoteAhead || known.relation == .diverged
+        }
+    }
+
+    public var branchComparisonChanges: AnyPublisher<Void, Never> {
+        $worktrees.combineLatest($standings, $listedHosts, $problems)
+            .removeDuplicates { $0 == $1 }
+            .map { _ in () }
+            .eraseToAnyPublisher()
+    }
 
     /// Uncommitted files on all hosts of the branch checked out here, as far as it's known.
     public func changeCount(for git: Published<GitWorkspace?>.Publisher) -> AnyPublisher<Int, Never> {
@@ -479,6 +505,7 @@ public final class HostBranchSync: ObservableObject {
     func list(_ root: URL, _ host: ExecutionHostProfile, over connection: HostConnection, measuringSize: Bool = false) async throws -> [BranchWorktreeStatus] {
         let list = try await connection.branchWorktrees(measuringSize: measuringSize), key = Key(root: root, host: host.id)
         if worktrees[key] != list { worktrees[key] = list }
+        listedHosts.insert(key)
         if measuringSize { sizes[key] = list.reduce(0) { $0 + ($1.size ?? 0) } }
         problems[key] = nil
         return list
@@ -580,17 +607,19 @@ public final class HostBranchSync: ObservableObject {
         try await compare(standing.branch, context, host, over: connection)
     }
 
-    /// Read what's on `host` again, and compare the branch checked out here and the `shown` one. Never asks or moves anything.
+    /// Read what's on `host` again, and compare the current branch, its base and the `shown` branch. Never asks or moves anything.
     public func refresh(_ context: HostBranchContext, on host: ExecutionHostProfile) async {
         let key = Key(root: context.root, host: host.id)
         do {
             guard try approvedHosts(root: context.root).contains(where: { $0.id == host.id }) else {
+                listedHosts.remove(key)
                 (worktrees[key], standings[key], problems[key]) = (nil, nil, nil)
                 return
             }
             try await connected(context.root, host) { connection in
                 try await list(context.root, host, over: connection)
-                let branches = [try await context.branch(), shown?.host == host.id ? shown?.branch : nil].compactMap { $0 }
+                let branches = [try await context.branch(), context.mergeBaseBranch,
+                                shown?.host == host.id ? shown?.branch : nil].compactMap { $0 }
                 for branch in Set(branches) {
                     // The files here that were in the way may still be.
                     let last = standings[key]?[branch]
