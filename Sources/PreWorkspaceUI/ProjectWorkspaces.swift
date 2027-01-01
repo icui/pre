@@ -73,7 +73,7 @@ import SwiftUI
         let first = Item(id: UUID(), name: "Main")
         catalog = Catalog(items: [first], selected: first.id)
         main.workspaces = self
-        switcher.select(first.id, animated: false)
+        _ = switcher.select(first.id, animated: false)
         switcher.settled = { [weak self] in
             guard let self else { return }
             if toolbarOwner !== active { toolbarOwner = active }
@@ -143,13 +143,15 @@ import SwiftUI
 
     func activate(_ id: UUID, animated: Bool = true) {
         guard loadIfNeeded(id), let model = models[id] else { return }
+        // First, so the pills are already moving while the views below change.
+        let isSettled = switcher.select(id, animated: animated)
         catalog.selected = id
         if active !== model {
             model.adoptWindow(from: active)
             active = model
             keepLayer(model)
         }
-        switcher.select(id, animated: animated)
+        if isSettled { switcher.settled() }
         save()
     }
 
@@ -400,20 +402,13 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
             }
             commands
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: StripMetrics.icon, weight: .medium))
-                .foregroundStyle(.secondary)
+            // `StripLayers` draws it.
+            Color.clear
                 .frame(width: StripMetrics.collapsed, height: StripMetrics.height)
                 .contentShape(Capsule())
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        // Outside the label, which draws in the sidebar’s vibrancy.
-        .background(.fill.tertiary, in: Capsule())
-        #if os(iOS)
-        .contentShape(.hoverEffect, Capsule())
-        .hoverEffect(.highlight)
-        #endif
         .help("Workspaces")
         .accessibilityLabel("Workspaces Menu")
     }

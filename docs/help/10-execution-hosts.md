@@ -15,7 +15,7 @@ Pre connects when a workspace needs the host. To check a host yourself, click **
 
 - **Reaches**: the user, host name and port the address resolves to, and any jump host.
 - **Host key**: the fingerprints Pre checks the host against.
-- **Pre Server**: its version, platform, release and what it can run.
+- **Pre Server**: its version, platform and release.
 - **Tools**: open it to see whether the host has Git, the GitHub CLI and each agent CLI, with their versions and paths. For Git, it shows the one Pre uses for projects: `/usr/bin/git`, or else the one in `/usr/local/bin` or `/opt/homebrew/bin`. It looks for the others where tasks and chats without a host profile look. If something is missing, install it in a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host), then click **Check Now**. You only need the agents you use, but work in a project needs Git.
 
 Connecting doesn't change where anything runs. To run work on the host, choose it under [**Run On**](04-terminal-and-tasks.md#choose-where-work-runs). [Chats there](08-chats.md#chat-on-a-host) use the agent CLIs installed on the host and their sign-ins. To work on a host yourself, open a [terminal there](04-terminal-and-tasks.md#terminals-on-a-host).
