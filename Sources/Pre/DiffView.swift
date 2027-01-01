@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// User preference for diff views across Pre. When set to `.split`, wide panes render a
@@ -120,16 +121,7 @@ struct DiffPatchView: View {
 
 // MARK: - Searchable Diff (Split & Unified)
 
-/// Segment IDs for `SegmentedFindController` in split and unified diffs.
-enum SplitDiffSegmentID: Hashable {
-    case top
-    case bottom
-    case preamble(Int)
-    case fileHeader(Int)
-    case hunkHeader(file: Int, hunk: Int)
-    case cell(file: Int, hunk: Int, row: Int, isRight: Bool)
-    case unifiedHunk(file: Int, hunk: Int)
-
+extension SplitDiffSegmentID {
     static func scrollItems(_ document: SplitDiffDocument, layout: DiffLayoutMode) -> [Self] {
         var items: [Self] = [.top]
         items.append(contentsOf: document.preamble.indices.map(Self.preamble))
@@ -143,7 +135,6 @@ enum SplitDiffSegmentID: Hashable {
         items.append(.bottom)
         return items
     }
-
 }
 
 private struct SearchableSplitDiffView: View {
@@ -280,50 +271,8 @@ struct SearchableSplitDiffContent: View {
 
     private func syncSegments() {
         let doc = document
-        let currentLayout = layout
-        findController.structuredSegments = {
-            var segments: [SegmentedFindController.Segment] = []
-            for (idx, line) in doc.preamble.enumerated() where !line.text.isEmpty {
-                segments.append(.init(id: SplitDiffSegmentID.preamble(idx), text: line.text))
-            }
-            for file in doc.files {
-                if let path = file.displayPath {
-                    segments.append(.init(id: SplitDiffSegmentID.fileHeader(file.id), text: path))
-                }
-                for hunk in file.hunks {
-                    segments.append(.init(
-                        id: SplitDiffSegmentID.hunkHeader(file: file.id, hunk: hunk.id),
-                        text: hunk.header
-                    ))
-                    switch currentLayout {
-                    case .split:
-                        for row in hunk.rows {
-                            if let left = row.left, left.kind != .note, !left.text.isEmpty {
-                                segments.append(.init(
-                                    id: SplitDiffSegmentID.cell(file: file.id, hunk: hunk.id, row: row.id, isRight: false),
-                                    text: left.text
-                                ))
-                            }
-                            if let right = row.right, right.kind != .note, !right.text.isEmpty {
-                                segments.append(.init(
-                                    id: SplitDiffSegmentID.cell(file: file.id, hunk: hunk.id, row: row.id, isRight: true),
-                                    text: right.text
-                                ))
-                            }
-                        }
-                    case .unified:
-                        let joined = hunk.unifiedRows.filter { $0.kind != .note }.map(\.text).joined(separator: "\n")
-                        if !joined.isEmpty {
-                            segments.append(.init(
-                                id: SplitDiffSegmentID.unifiedHunk(file: file.id, hunk: hunk.id),
-                                text: joined
-                            ))
-                        }
-                    }
-                }
-            }
-            return segments
-        }
+        let split = layout == .split
+        findController.structuredSegments = { doc.findSegments(split: split) }
     }
 }
 

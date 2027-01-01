@@ -16,7 +16,9 @@ import PreGit
 /// One host shell on iPad: the shared session (`RemoteTerminal`) and SwiftTerm's view, which
 /// keeps its scrollback while it moves between panes and popups.
 @MainActor
-final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
+final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate, TerminalFindSource {
+    let findState = EditorFindState()
+    var findRefresh: Task<Void, Never>?
     let remote: RemoteTerminal
     let view: IPadTerminalView
     let started = Date()
@@ -55,6 +57,7 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
             view.feed(byteArray: ArraySlice(data))
             isFeeding = false
             isReplaying = false
+            scheduleFindRefresh()
         }
         remote.onReplay = { [weak self] columns, rows, body in
             guard let self else { return body() }
@@ -73,6 +76,22 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
             self?.view.getTerminal().clearScrollback()
         }
     }
+
+    // MARK: Find in Page (`TerminalFindSource`)
+
+    var terminalSelection: String? { view.getSelection().flatMap { $0.isEmpty ? nil : $0 } }
+
+    func selectTerminalMatch(_ pattern: String, options: DocumentSearchOptions, forward: Bool) -> Bool {
+        forward ? view.findNext(pattern, options: SearchOptions(options)) : view.findPrevious(pattern, options: SearchOptions(options))
+    }
+
+    func terminalMatches(_ pattern: String, options: DocumentSearchOptions, limit: Int) -> (index: Int, total: Int) {
+        view.searchMatchSummary(pattern, options: SearchOptions(options), limit: limit)
+    }
+
+    func clearTerminalSearch() { view.clearSearch() }
+    func invalidateTerminalSearch() { view.invalidateSearchCache() }
+    func focusTerminal() { view.focusWithHardwareKeyboard() }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         // While output is fed in, this is the emulator answering a query in it. The answer to an
@@ -102,6 +121,12 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+}
+
+private extension SwiftTerm.SearchOptions {
+    init(_ options: DocumentSearchOptions) {
+        self.init(caseSensitive: options.isCaseSensitive, regex: options.isRegex, wholeWord: options.isWholeWord)
+    }
 }
 
 /// SwiftTerm's view in the system's colors, taking the keyboard when it's shown.
@@ -226,13 +251,15 @@ struct IPadTerminalPane: View {
             let occluded = isOccluded
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
-                Host(terminal: terminal) { [weak terminal, weak model, entryID] in
-                    guard !occluded, let terminal, let model else { return nil }
-                    return Self.makeMenu(for: terminal, model: model, entryID: entryID)
-                }
-                    .id(ObjectIdentifier(terminal))
+                FindPane(terminal, title: "Find in Terminal") {
+                    Host(terminal: terminal) { [weak terminal, weak model, entryID] in
+                        guard !occluded, let terminal, let model else { return nil }
+                        return Self.makeMenu(for: terminal, model: model, entryID: entryID)
+                    }
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))
+                }
+                .id(ObjectIdentifier(terminal))
             }
         } else if let start = model.terminals.session(entryID)?.starting, let sync = model.hostBranches {
             HostTerminalStartingView(start, sync: sync) {
@@ -511,12 +538,14 @@ extension IPadModel {
             terminal.view.feed(text: "\u{1b}[H\u{1b}[2J")
         }
         terminal.view.setNeedsDisplay()
+        terminal.refreshFindAfterClear()
     }
 
     func clearTerminalScrollback(_ id: SmartEntry.ID) {
         guard let terminal = hostTerminal(id) else { return }
         terminal.view.getTerminal().clearScrollback()
         terminal.view.setNeedsDisplay()
+        terminal.refreshFindAfterClear()
     }
 
     /// Retry in a pane whose terminal couldn't be opened.

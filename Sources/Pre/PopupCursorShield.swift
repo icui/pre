@@ -20,14 +20,6 @@ extension EnvironmentValues {
     }
 }
 
-/// Implemented by AppKit container views hosted via `NSViewRepresentable` (such as code editors,
-/// search fields, and future embedded terminals) so `PopupEventOcclusionGuard` can drop all
-/// tracking-area and cursor-update events destined for their entire subtree while occluded.
-@MainActor
-protocol PopupOccludableView: NSView {
-    var isOccludedByPopup: Bool { get }
-}
-
 extension NSView {
     /// Returns true if this view or any ancestor is a `PopupOccludableView` currently occluded
     /// behind an active floating popup.

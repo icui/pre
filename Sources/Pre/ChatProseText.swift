@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// One piece of a reply's selectable prose: a Markdown text block or a display equation.

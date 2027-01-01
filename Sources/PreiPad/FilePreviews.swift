@@ -276,10 +276,11 @@ private struct PDFPreview: View {
     let modified: Date?
     @State private var page = 0
     @State private var pageCount: Int?
+    @StateObject private var find = PDFFindController()
 
     var body: some View {
-        VStack(spacing: 0) {
-            PDFPages(url: url, modified: modified) { page = $0; pageCount = $1 }
+        FindPane(find, title: "Find in PDF") {
+            PDFPages(url: url, modified: modified, find: find) { page = $0; pageCount = $1 }
                 .overlay {
                     if pageCount == 0 { ContentUnavailableView("Can’t Open PDF", systemImage: "doc.richtext") }
                 }
@@ -303,6 +304,7 @@ private struct PDFPreview: View {
 private struct PDFPages: UIViewRepresentable {
     let url: URL
     let modified: Date?
+    let find: PDFFindController
     let onPage: (Int, Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -312,6 +314,7 @@ private struct PDFPages: UIViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.backgroundColor = .clear
+        find.attach(pdfView: view)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.pageChanged),
                                                name: .PDFViewPageChanged, object: view)
         return view
@@ -324,7 +327,10 @@ private struct PDFPages: UIViewRepresentable {
         coordinator.shown = (url, modified)
         view.document = PDFDocument(url: url)
         // After this update, so the page count doesn't change state mid-render.
-        DispatchQueue.main.async { coordinator.report(view) }
+        DispatchQueue.main.async { [find] in
+            coordinator.report(view)
+            find.documentDidReload()
+        }
     }
 
     @MainActor final class Coordinator: NSObject {

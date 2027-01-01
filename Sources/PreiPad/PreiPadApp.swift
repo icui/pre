@@ -253,6 +253,18 @@ struct IPadCommands: Commands {
             button(.clearTerminal)
             button(.clearTerminalScrollback)
         }
+        CommandGroup(after: .textEditing) {
+            Menu("Find") {
+                button(.find)
+                button(.findAndReplace)
+                button(.findInFiles)
+                Divider()
+                button(.findNext)
+                button(.findPrevious)
+                Divider()
+                button(.findSelection)
+            }
+        }
         CommandGroup(after: .sidebar) {
             Divider()
             button(.home)
@@ -263,7 +275,6 @@ struct IPadCommands: Commands {
             button(.showProblems)
             button(.nextUnread)
             button(.unifiedInput)
-            button(.findInFiles)
             button(.showHistory)
             button(.togglePreview)
             button(.splitRight)
@@ -317,6 +328,10 @@ struct ShortcutsOutsideMenus: View {
                 Button(binding.command.descriptor.title) { model.perform(binding.command, asPopup: binding.popup) }
                     .keyboardShortcut(KeyboardShortcut(chord: binding.key))
                     .disabled(!model.available(binding.command))
+            }
+            if model.escapeClosesFind {
+                Button("Close Find") { model.activeFind?.closeFind() }
+                    .keyboardShortcut(.cancelAction)
             }
         }
         .opacity(0)

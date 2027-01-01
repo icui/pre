@@ -1068,13 +1068,13 @@ struct FileChangesView: View {
 }
 
 /// Hosts `EditorFindBar` (when presented) above `PatchText` and registers its
-/// `ReadOnlyTextFindController` with the workspace window.
+/// `TextFindController` with the workspace window.
 struct SearchablePatchView: View {
     let text: AttributedString
     let entryID: SmartEntry.ID
     var title: String = "Find in Diff"
     @ObservedObject var window: WorkspaceWindowModel
-    @StateObject private var findController = ReadOnlyTextFindController()
+    @StateObject private var findController = TextFindController()
 
     var body: some View {
         SearchablePatchContent(
@@ -1090,7 +1090,7 @@ struct SearchablePatchView: View {
 private struct SearchablePatchContent: View {
     let text: AttributedString
     let title: String
-    let findController: ReadOnlyTextFindController
+    let findController: TextFindController
     @ObservedObject var findState: EditorFindState
 
     var body: some View {
@@ -1109,7 +1109,7 @@ private struct SearchablePatchContent: View {
 /// and shows nothing; the text view draws only the visible part.
 struct PatchText: NSViewRepresentable {
     let text: AttributedString
-    var findController: ReadOnlyTextFindController? = nil
+    var findController: TextFindController? = nil
     @Environment(\.isOccludedByPopup) private var isOccluded
 
     func makeNSView(context: Context) -> ScrollView {
@@ -1134,15 +1134,15 @@ struct PatchText: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = textView
 
-        findController?.attach(textView: textView)
+        findController?.attach(textView)
         return scroll
     }
 
     func updateNSView(_ scroll: ScrollView, context: Context) {
         scroll.isOccludedByPopup = isOccluded
         guard let textView = scroll.documentView as? ReadOnlyTextView else { return }
-        if findController?.textView !== textView {
-            findController?.attach(textView: textView)
+        if findController?.surface !== textView {
+            findController?.attach(textView)
         }
         guard context.coordinator.shown != text else { return }
         context.coordinator.shown = text

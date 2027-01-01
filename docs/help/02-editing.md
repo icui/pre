@@ -76,6 +76,8 @@ Right-click in the editor for **New Chat with Selection** (or **New Chat with Fi
 
 Press **⌘F** to search within the active pane — code files, file diffs, chat review diffs, branch diffs, comparisons, past commits, live and past terminals, task output, chats, Pre Help, and Markdown or PDF previews — or **⌥⌘F** in a code file to replace text. Use **⌘G** and **⇧⌘G** to step through matches, **⌘E** to search for the current selection, and **Esc** to close the find bar.
 
+On iPad, the same find bar works in the same kinds of panes, with the same keys on a hardware keyboard. Without one, touch and hold the pane's title and choose **Find in Page…**, or open the command palette and choose **Find in Page** or **Find and Replace**. In a narrow pane, the case, whole word and regex options move into one menu in the find bar. In a very narrow pane, on the Mac too, the controls move below the search field.
+
 Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 
 1. Enter a query (literal text or regex) and use **Aa** (case), **ab** (whole word), **.*** (regex), or **ƒ** (symbol declarations only).

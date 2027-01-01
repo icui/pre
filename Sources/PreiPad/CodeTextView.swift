@@ -12,8 +12,8 @@ struct CodeJump: Equatable {
     var problemLine: Int?
 }
 
-/// A code file's text with the Mac editor's syntax colors and line numbers. Lines always wrap.
-struct CodeTextView: UIViewRepresentable {
+/// A code file's text with the Mac editor's syntax colors, line numbers and find bar. Lines always wrap.
+struct CodeTextView: View {
     let text: String
     let fileName: String
     let settings: ResolvedSettings
@@ -23,6 +23,25 @@ struct CodeTextView: UIViewRepresentable {
     var selectionChanged: (NSRange) -> Void = { _ in }
     /// Receives the text after each edit; nil makes the view read only.
     var edited: ((String) -> Void)?
+    @StateObject private var find = TextFindController()
+
+    var body: some View {
+        FindPane(find, title: "Find in Page") {
+            CodeTextEditor(text: text, fileName: fileName, settings: settings, jump: jump, problems: problems,
+                           selectionChanged: selectionChanged, edited: edited, find: find)
+        }
+    }
+}
+
+private struct CodeTextEditor: UIViewRepresentable {
+    let text: String
+    let fileName: String
+    let settings: ResolvedSettings
+    let jump: CodeJump?
+    let problems: [TaskProblem]
+    let selectionChanged: (NSRange) -> Void
+    let edited: ((String) -> Void)?
+    let find: TextFindController
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -34,7 +53,7 @@ struct CodeTextView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, @MainActor NSTextStorageDelegate {
         let container = CodeContainer()
         private let syntax = SyntaxColorer()
-        private var parent: CodeTextView?
+        private var parent: CodeTextEditor?
         private var textView: CodeContainer.TextView { container.textView }
         private var storage: NSTextStorage { textView.textStorage }
         /// What the view holds, as the same string the model got, so comparing them is cheap.
@@ -61,14 +80,17 @@ struct CodeTextView: UIViewRepresentable {
             }
         }
 
-        func update(_ view: CodeTextView) {
+        func update(_ view: CodeTextEditor) {
             let isFirst = parent == nil
             parent = view
+            if view.find.surface !== textView { view.find.attach(textView) }
             if textView.isEditable != (view.edited != nil) { textView.isEditable = view.edited != nil }
             if isFirst || view.text != text {
                 if isFirst { setWholeText(view.text) } else { replaceText(with: view.text) }
                 // Tasks read the selection, and changes made while syncing aren't reported.
                 view.selectionChanged(textView.selectedRange)
+                // After this update, which mustn't change the find bar's state.
+                DispatchQueue.main.async { [find = view.find] in find.textDidChange() }
             }
             if fileName != view.fileName {
                 fileName = view.fileName
@@ -176,11 +198,14 @@ struct CodeTextView: UIViewRepresentable {
             }
             text = mirror ?? ""
             parent?.edited?(text)
+            parent?.find.textDidChange()
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
             container.gutter.setNeedsDisplay()
-            if !isSyncing { parent?.selectionChanged(textView.selectedRange) }
+            guard !isSyncing else { return }
+            parent?.selectionChanged(textView.selectedRange)
+            parent?.find.selectionDidChange()
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) { container.gutter.setNeedsDisplay() }
@@ -190,7 +215,7 @@ struct CodeTextView: UIViewRepresentable {
 /// The text view with the line numbers drawn over its left inset, so a drag that starts on the
 /// numbers scrolls too.
 final class CodeContainer: UIView, UIGestureRecognizerDelegate, UIPopoverPresentationControllerDelegate {
-    final class TextView: UITextView {
+    final class TextView: FindTextView {
         var placed: (NSTextLayoutFragment) -> Void = { _ in }
         var didLayout: () -> Void = {}
 
@@ -239,7 +264,6 @@ final class CodeContainer: UIView, UIGestureRecognizerDelegate, UIPopoverPresent
         textView.smartInsertDeleteType = .no
         textView.inlinePredictionType = .no
         textView.alwaysBounceVertical = true
-        textView.isFindInteractionEnabled = true
         gutter.textView = textView
         gutter.backgroundColor = .clear
         gutter.isUserInteractionEnabled = false
@@ -294,22 +318,7 @@ final class CodeContainer: UIView, UIGestureRecognizerDelegate, UIPopoverPresent
         guard NSMaxRange(range) <= textView.textStorage.length else { return }
         textView.layoutIfNeeded()
         textView.selectedRange = range
-        guard let manager = textView.textLayoutManager, let location = manager.location(at: range.location) else { return }
-        // TextKit 2 only estimates the height of text it hasn't laid out, and corrects itself as it
-        // goes: ask it where the line is, go there, and repeat until the line is on screen.
-        for _ in 0..<4 {
-            if let y = manager.segmentRect(for: NSRange(location: range.location, length: 0))?.midY, isOnScreen(y) { break }
-            let y = manager.textViewportLayoutController.relocateViewport(to: location) + textView.textContainerInset.top
-            let top = -textView.adjustedContentInset.top
-            textView.setContentOffset(CGPoint(x: 0, y: max(top, y - textView.bounds.height * 0.4)), animated: false)
-            textView.setNeedsLayout()
-            textView.layoutIfNeeded()
-        }
-        // Near the end of the text there may be less than a screenful below the line.
-        let end = max(-textView.adjustedContentInset.top,
-                      textView.contentSize.height - textView.bounds.height + textView.adjustedContentInset.bottom)
-        if textView.contentOffset.y > end { textView.setContentOffset(CGPoint(x: 0, y: end), animated: false) }
-        textView.scrollRangeToVisible(range)
+        textView.bringIntoView(range)
         if let line = pendingProblemLine {
             pendingProblemLine = nil
             showProblemsWhenSettled(atLine: line, offset: range.location)
@@ -395,11 +404,6 @@ final class CodeContainer: UIView, UIGestureRecognizerDelegate, UIPopoverPresent
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         !(other is UIPanGestureRecognizer)
-    }
-
-    private func isOnScreen(_ y: CGFloat) -> Bool {
-        let visible = textView.bounds.inset(by: textView.adjustedContentInset)
-        return visible.insetBy(dx: 0, dy: min(visible.height * 0.15, 40)).contains(CGPoint(x: visible.midX, y: y + textView.textContainerInset.top))
     }
 }
 

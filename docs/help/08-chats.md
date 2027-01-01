@@ -153,7 +153,7 @@ Click a file link in a reply, such as `Sources/App.swift:42`, to open the file i
 
 While you’re at the bottom of a chat, new output keeps it scrolled to the end; scroll up to read and the view stays put while the reply streams. Click or drag to select visible reply text without losing your place. Sending a message returns to the bottom, and switching away and back restores your scroll position.
 
-Press **⌘F** in a chat to use the same find bar as the editor (**Match Case**, **Match Whole Word**, **Use Regular Expression**, match count). Press **Esc** or click **×** to close it. Text in code blocks isn’t highlighted.
+Press **⌘F** in a chat to use the same find bar as the editor (**Match Case**, **Match Whole Word**, **Use Regular Expression**, match count). Press **Esc** or click **×** to close it. On the Mac, text in code blocks isn’t highlighted.
 
 ## Permissions, skills and providers
 

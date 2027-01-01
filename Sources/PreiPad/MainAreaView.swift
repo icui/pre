@@ -566,6 +566,7 @@ private struct IPadCardContent: View {
             PaneHeader(entry: entry, pane: isPopup ? nil : pane, isPopup: isPopup, swipeOffsetX: $headerSwipeOffsetX)
             Divider()
             EntryContent(entryID: entryID, pane: isPopup ? nil : pane, inPopup: isPopup)
+                .environment(\.findEntryID, entryID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(PaneHistorySwipe(pane: isPopup ? nil : pane))
         }
@@ -1138,7 +1139,7 @@ private struct PaneHeader: View {
         PaneHeaderCardControls(
             isPopup: isPopup,
             // Also for a popup under a terminal's, whose button would close the one on top.
-            closesOnEscape: !model.terminalTakesEscape,
+            closesOnEscape: !model.terminalTakesEscape && !model.isFinding,
             shows: model.showsPaneHeaderItem,
             minimize: pane.map { pane in { model.minimizePane(pane) } },
             expand: isPopup ? { model.expandPopup() } : nil,
@@ -1152,6 +1153,13 @@ private enum IPadPaneHeaderContextMenu {
     static func items(for entry: SmartEntry, pane: MainAreaLayout.PaneID?, isPopup: Bool, model: IPadModel) -> [ContextMenuItem] {
         var result: [ContextMenuItem] = []
         let decorated = model.pinned(entry)
+        if let find = model.findControllers[entry.id] {
+            result.append(.button(EditorCommand.find.descriptor.title, systemImage: "magnifyingglass") {
+                if let pane { model.focus(pane) }
+                find.presentFind(query: nil)
+            })
+            result.append(.divider)
+        }
         if let url = entry.url, entry.kind == .file || entry.kind.showsExplorer {
             let canonical = FileNode.canonical(url)
             let enclosing = model.enclosingFolders(for: canonical)

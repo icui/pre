@@ -292,21 +292,40 @@ struct FileContent: View {
 struct MarkdownPreview: View {
     let text: String
     @State private var blocks: [ChatMarkdownBlock] = []
+    @StateObject private var find = SegmentedFindController()
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(blocks.indices, id: \.self) { index in
-                    MarkdownBlockView(block: blocks[index], index: index)
+        FindPane(find, title: "Find in Preview") {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(blocks.indices, id: \.self) { index in
+                            MarkdownBlockView(block: blocks[index], index: index) { text, id, slice in
+                                find.highlighted(text, id: id, sliceUTF16Range: slice)
+                            }
+                        }
+                    }
+                    .popupSafeTextSelection()
+                    .padding()
                 }
+                .onChange(of: find.scrollRequest) { showMatch(proxy) }
             }
-            .popupSafeTextSelection()
-            .padding()
         }
         .task(id: text) {
             let parsed = await Task.detached { [text] in ChatMarkdownBlock.parse(text) }.value
-            if !Task.isCancelled { blocks = parsed }
+            guard !Task.isCancelled else { return }
+            blocks = parsed
+            let segments = parsed.enumerated().flatMap { $1.findSegments(blockIndex: $0) }
+            find.structuredSegments = { segments }
+            if find.findState.isPresented { find.updateFindMatches(jumpToNearest: false) }
         }
+    }
+
+    /// The lazy stack knows only its blocks until they're laid out, so go to the match's block first, then to its place inside.
+    private func showMatch(_ proxy: ScrollViewProxy) {
+        guard let target = find.activeMatchTarget else { return }
+        if let block = (target.base as? MarkdownFindTarget)?.blockIndex { proxy.scrollTo(block, anchor: .center) }
+        DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
     }
 }
 
@@ -315,6 +334,7 @@ struct MarkdownPreview: View {
 /// The bundled guide, with the Mac's topic list and article rendering.
 struct GuideView: View {
     @ObservedObject var library: GuideLibrary
+    @StateObject private var find = SegmentedFindController(displayName: "Pre Help")
 
     var body: some View {
         GeometryReader { proxy in
@@ -345,6 +365,7 @@ struct GuideView: View {
             }
         }
         .accessibilityIdentifier("PreUserGuide")
+        .findable(find)
     }
 
     private var search: some View {
@@ -360,17 +381,7 @@ struct GuideView: View {
     @ViewBuilder
     private var article: some View {
         if let topic = library.selected {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(topic.blocks.indices, id: \.self) { index in
-                        MarkdownBlockView(block: topic.blocks[index], index: index)
-                    }
-                }
-                .popupSafeTextSelection()
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .id(topic.id)
+            GuideArticle(topic: topic, findController: find)
         } else {
             Text(library.error ?? "No matching topics").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

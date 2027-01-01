@@ -68,7 +68,7 @@ private struct HostTextPane: View {
     let shown: HostBranchChanges.ShownFile?
     let entryID: SmartEntry.ID
     @ObservedObject var window: WorkspaceWindowModel
-    @StateObject private var findController = ReadOnlyTextFindController()
+    @StateObject private var findController = TextFindController()
 
     var body: some View {
         HostTextContent(text: text, url: url, shown: shown, window: window,
@@ -82,7 +82,7 @@ private struct HostTextContent: View {
     let url: URL
     let shown: HostBranchChanges.ShownFile?
     @ObservedObject var window: WorkspaceWindowModel
-    let findController: ReadOnlyTextFindController
+    let findController: TextFindController
     @ObservedObject var findState: EditorFindState
 
     var body: some View {
@@ -105,7 +105,7 @@ private struct HostTextView: NSViewRepresentable {
     let language: SyntaxLanguage?
     let registry: SyntaxRegistry
     let settings: EditorSettings
-    let findController: ReadOnlyTextFindController
+    let findController: TextFindController
 
     final class Coordinator {
         var text: String?
@@ -135,14 +135,14 @@ private struct HostTextView: NSViewRepresentable {
         scroll.autohidesScrollers = true
         scroll.documentView = textView
         let coordinator = context.coordinator
-        findController.attach(textView: textView)
+        findController.attach(textView)
         return EditorContainer(scrollView: scroll, gutter: LineNumberGutter(scrollView: scroll, textView: textView) { coordinator.lines })
     }
 
     func updateNSView(_ view: EditorContainer, context: Context) {
         guard let textView = view.scrollView.documentView as? PatchText.ReadOnlyTextView, let storage = textView.textStorage else { return }
         let coordinator = context.coordinator
-        if findController.textView !== textView { findController.attach(textView: textView) }
+        if findController.surface !== textView { findController.attach(textView) }
         if coordinator.text != text || coordinator.settings != settings || coordinator.languageID != language?.id {
             (coordinator.text, coordinator.settings, coordinator.languageID) = (text, settings, language?.id)
             let font = FileBuffer.resolveFont(family: settings.fontFamily, size: settings.fontSize)

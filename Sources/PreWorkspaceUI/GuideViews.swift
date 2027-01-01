@@ -96,6 +96,12 @@ public enum MarkdownFindTarget: Hashable, Sendable {
     case codeChunk(block: Int, chunk: Int)
     case tableHeader(block: Int, col: Int)
     case tableCell(block: Int, row: Int, col: Int)
+
+    public var blockIndex: Int {
+        switch self {
+        case .block(let block), .codeChunk(let block, _), .tableHeader(let block, _), .tableCell(let block, _, _): block
+        }
+    }
 }
 
 /// Splits tall code blocks into screen-sized display/scroll chunks while preserving their
@@ -249,6 +255,66 @@ public struct MarkdownBlockView: View {
             .padding(.leading, CGFloat(max(depth - 1, 0)) * 12)
         } else {
             content()
+        }
+    }
+}
+
+/// A help topic's article with its find bar.
+public struct GuideArticle: View {
+    let topic: GuideTopic
+    @ObservedObject var findController: SegmentedFindController
+    @ObservedObject var findState: EditorFindState
+
+    public init(topic: GuideTopic, findController: SegmentedFindController) {
+        self.topic = topic
+        self.findController = findController
+        self.findState = findController.findState
+    }
+
+    public var body: some View {
+        let _ = findController.highlightRevision
+        VStack(spacing: 0) {
+            if findState.isPresented {
+                EditorFindBar(buffer: findController, state: findState, title: "Find in Pre Help")
+                Divider()
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(topic.blocks.indices, id: \.self) { index in
+                            block(topic.blocks[index], index: index)
+                        }
+                    }
+                    .popupSafeTextSelection()
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .id(topic.id)
+                .onChange(of: findController.scrollRequest) {
+                    if let target = findController.activeMatchTarget {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            proxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                }
+            }
+        }
+        // Filtering to no topics and back makes a new view, maybe for another article.
+        .onAppear { syncSegments() }
+        .onChange(of: topic.id) { syncSegments() }
+    }
+
+    private func syncSegments() {
+        let structured = topic.blocks.enumerated().flatMap { index, block in
+            block.findSegments(blockIndex: index)
+        }
+        findController.structuredSegments = { structured }
+        if findState.isPresented { findController.updateFindMatches(jumpToNearest: true) }
+    }
+
+    private func block(_ block: ChatMarkdownBlock, index: Int) -> some View {
+        MarkdownBlockView(block: block, index: index) { text, id, slice in
+            findController.highlighted(text, id: id, sliceUTF16Range: slice)
         }
     }
 }

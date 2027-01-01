@@ -7,6 +7,7 @@ import SwiftUI
 /// selection can run across them.
 struct IPadChatReply: View {
     let text: String
+    @Environment(\.chatFindHighlight) private var highlight
 
     var body: some View {
         let parts = Self.parts(text)
@@ -37,7 +38,10 @@ struct IPadChatReply: View {
                                 UIPasteboard.general.string = ChatMarkdownBlock.markdownTable(header: header, rows: rows)
                             }
                             Divider()
-                            MarkdownBlockView(block: block, index: index, bordersTables: false).popupSafeTextSelection()
+                            MarkdownBlockView(block: block, index: index, bordersTables: false) { text, _, _ in
+                                highlight?.marking(text) ?? text
+                            }
+                            .popupSafeTextSelection()
                         }
                         .background(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
                     } else {
@@ -107,6 +111,7 @@ struct IPadChatText: UIViewRepresentable {
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var shown: Shown?
+        var highlight: ChatFindHighlight?
         var openURL: OpenURLAction?
 
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
@@ -140,12 +145,30 @@ struct IPadChatText: UIViewRepresentable {
         // The shared transcript shows notices and tool calls as secondary callouts.
         let shown = Shown(content: content, isCallout: context.environment.font == .callout,
                           size: context.environment.dynamicTypeSize)
-        guard context.coordinator.shown != shown else { return }
+        let highlight = context.environment.chatFindHighlight
+        guard context.coordinator.shown != shown else {
+            if context.coordinator.highlight != highlight { mark(highlight, in: view, context.coordinator) }
+            return
+        }
         context.coordinator.shown = shown
         // A streaming reply grows at the end, so what's selected stays where it was.
         let selection = view.selectedRange
         view.attributedText = Self.string(shown)
         if selection.length > 0, NSMaxRange(selection) <= view.textStorage.length { view.selectedRange = selection }
+        context.coordinator.highlight = nil
+        if highlight != nil { mark(highlight, in: view, context.coordinator) }
+    }
+
+    /// Marks what the chat's find bar is looking for. Only the background changes, so the layout and selection stay.
+    private func mark(_ highlight: ChatFindHighlight?, in view: UITextView, _ coordinator: Coordinator) {
+        coordinator.highlight = highlight
+        let storage = view.textStorage
+        storage.beginEditing()
+        storage.removeAttribute(.backgroundColor, range: NSRange(location: 0, length: storage.length))
+        for range in highlight?.ranges(in: storage.string) ?? [] {
+            storage.addAttribute(.backgroundColor, value: UIColor.findHighlightColor.withAlphaComponent(0.55), range: range)
+        }
+        storage.endEditing()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView view: UITextView, context: Context) -> CGSize? {

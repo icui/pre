@@ -107,6 +107,16 @@ final class IPadModel: ObservableObject {
     /// The project being pointed at a newly chosen folder, nil when adding a new one.
     var reconnectingProject: Identity<Workspace>?
     @Published var previews: Set<URL> = []
+    /// What Find in Page searches in each shown pane and popup.
+    @Published private(set) var findControllers: [SmartEntry.ID: any FindBarController] = [:]
+
+    func registerFind(_ controller: any FindBarController, for id: SmartEntry.ID) { findControllers[id] = controller }
+
+    /// The same entry's next view may have registered already.
+    func unregisterFind(_ controller: any FindBarController, for id: SmartEntry.ID) {
+        if findControllers[id] === controller { findControllers[id] = nil }
+    }
+
     /// Entries that show a host's version of their file, and how.
     @Published var hostModes: [SmartEntry.ID: FileViewMode] = [:]
 
@@ -1628,7 +1638,7 @@ final class IPadModel: ObservableObject {
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
         .resetSplitSizes, .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .clearTerminal, .clearTerminalScrollback,
         .newFile, .newFolder, .openFolder, .closeOtherPanes, .showProblems,
-        .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
+        .find, .findAndReplace, .findInFiles, .findNext, .findPrevious, .findSelection, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
 
     /// The commands that can have a shortcut here, and where one can apply.
@@ -1654,6 +1664,9 @@ final class IPadModel: ObservableObject {
         case .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory,
              .newFile, .newFolder, .showProblems: return workspace != nil
         case .clearTerminal, .clearTerminalScrollback: return focusedTerminalID != nil
+        case .find, .findNext, .findPrevious: return activeFind != nil
+        case .findAndReplace: return activeFind?.supportsReplace == true
+        case .findSelection: return activeFind?.supportsUseSelectionForFind == true
         case .nextUnread: return nextUnreadEntry != nil
         default: return plan.commandContext.allows(command)
         }
@@ -1696,6 +1709,11 @@ final class IPadModel: ObservableObject {
         case .newFolder: if let folder = newItemFolder { begin(.folder, at: folder) }
         case .openFolder: beginChoosingFolder()
         case .showProblems: showProblems(asPopup: asPopup)
+        case .find: activeFind?.presentFind(query: nil)
+        case .findAndReplace: (activeFind as? TextFindController)?.presentReplace()
+        case .findNext: activeFind?.findNext()
+        case .findPrevious: activeFind?.findPrevious()
+        case .findSelection: activeFind?.useSelectionForFind()
         case .findInFiles: open(.find(), asPopup: asPopup)
         case .showHistory: showHistory(asPopup: asPopup)
         case .settings: open(.settings(), asPopup: asPopup)

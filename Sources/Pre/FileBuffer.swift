@@ -732,11 +732,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
         if let query {
             findState.queryText = query
-            Self.writeFindPasteboard(query)
+            FindPasteboard.write(query)
         } else if let selected = selectedSingleLineText, (!wasPresented || !wasFindFocused) {
             findState.queryText = selected
-            Self.writeFindPasteboard(selected)
-        } else if !wasPresented, let shared = Self.readFindPasteboard(), !shared.isEmpty {
+            FindPasteboard.write(selected)
+        } else if !wasPresented, let shared = FindPasteboard.read(), !shared.isEmpty {
             findState.queryText = shared
         }
 
@@ -788,7 +788,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     /// Called when the user edits the Find query text.
     func findQueryChanged() {
-        Self.writeFindPasteboard(findState.queryText)
+        FindPasteboard.write(findState.queryText)
         if storage.length > Self.deferredFindThreshold && !findState.queryText.isEmpty {
             scheduleDeferredFindRefresh(jumpToNearest: true)
         } else {
@@ -861,7 +861,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let selected = storage.mutableString.substring(with: range)
         findState.queryText = selected
         findState.searchAnchor = range.location
-        Self.writeFindPasteboard(selected)
+        FindPasteboard.write(selected)
         updateFindMatches(jumpToNearest: false)
         if let exact = DocumentSearch.exactMatchIndex(in: findState.matches, selection: range) {
             findState.activeMatchIndex = exact
@@ -928,7 +928,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         _ = editorView
         guard let textView else { return }
 
-        if findState.queryText.isEmpty, let shared = Self.readFindPasteboard(), !shared.isEmpty {
+        if findState.queryText.isEmpty, let shared = FindPasteboard.read(), !shared.isEmpty {
             findState.queryText = shared
         }
         guard !findState.queryText.isEmpty else {
@@ -1026,17 +1026,6 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         } else {
             textView.setFindMatches([], activeIndex: nil)
         }
-    }
-
-    private static func readFindPasteboard() -> String? {
-        NSPasteboard(name: .find).string(forType: .string)
-    }
-
-    private static func writeFindPasteboard(_ string: String) {
-        guard !string.isEmpty else { return }
-        let pasteboard = NSPasteboard(name: .find)
-        pasteboard.clearContents()
-        pasteboard.setString(string, forType: .string)
     }
 
     // MARK: - Matching Bracket Highlight
