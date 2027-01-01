@@ -119,9 +119,9 @@ extension WorkspaceWindowModel {
     /// How to replace a workspace's host that was removed, for alerts.
     static let chooseRunHostHint = "Choose another place under Workspace › Run On."
 
-    var hostMayHaveNewCommits: Bool {
-        guard let git, let host = runDestinationPreference.host.hostID else { return false }
-        return hostBranches.mayHaveNewCommits(in: git, on: host)
+    var mergeHostStatus: GitMergeHostStatus? {
+        guard let git, let host = runDestinationPreference.host.hostID else { return nil }
+        return hostBranches.mergeHostStatus(in: git, on: host)
     }
 
     /// The host where this workspace's branches are merged and deleted, or nil for This Mac. One that was removed is never replaced by this Mac.

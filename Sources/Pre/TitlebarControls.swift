@@ -116,7 +116,7 @@ private struct MacBranchControl: View {
                                                manage: { model.open(repo.worktreesEntry) }),
                               switchBranch: { model.switchBranch($0) },
                               newBranch: { model.newBranch() },
-                              canMerge: model.canMergeCurrentBranch, configuredDefaultBranch: model.configuredDefaultBranch, hostMayHaveNewCommits: model.hostMayHaveNewCommits,
+                              canMerge: model.canMergeCurrentBranch, configuredDefaultBranch: model.configuredDefaultBranch, mergeHostStatus: model.mergeHostStatus,
                               updateFrom: { model.mergeBranch($0) }, syncAndMerge: { model.syncAndMerge($0) },
                               mergeInto: { model.mergeCurrentBranch(into: $0) },
                               openChanges: { model.open(repo.changes) })

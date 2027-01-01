@@ -327,17 +327,22 @@ public final class HostBranchSync: ObservableObject {
     public func isCommitting(_ branch: String, on host: UUID) -> Bool { committing.contains(HostBranchPlace(host: host, branch: branch)) }
 
     /// Use the device comparison unless a worktree could contribute commits of its own.
-    public func mayHaveNewCommits(in repo: GitWorkspace, on host: UUID) -> Bool {
+    public func mergeHostStatus(in repo: GitWorkspace, on host: UUID) -> GitMergeHostStatus {
         let key = Key(root: repo.root, host: host)
-        guard listedHosts.contains(key), problems[key] == nil,
-              let current = repo.checkedOutBranch, let base = repo.baseRelation?.base else { return true }
-        return [current, base].contains { branch in
+        guard problems[key] == nil, let current = repo.checkedOutBranch else { return .init(mayHaveNewCommits: true) }
+        let tree = status(of: current, root: repo.root, host: host)
+        let hasChanges = (tree?.changedFiles ?? 0) > 0 || (tree?.stagedOnly ?? 0) > 0
+        guard listedHosts.contains(key), let base = repo.baseRelation?.base else {
+            return .init(mayHaveNewCommits: true, hasUncommittedChanges: hasChanges)
+        }
+        let mayHaveNewCommits = [current, base].contains { branch in
             guard let tree = status(of: branch, root: repo.root, host: host) else { return false }
             guard let head = tree.head else { return true }
             if head.value == repo.status.oid { return false }
             guard let known = standing(of: branch, root: repo.root, host: host), known.host == head else { return true }
             return known.relation == .remoteAhead || known.relation == .diverged
         }
+        return .init(mayHaveNewCommits: mayHaveNewCommits, hasUncommittedChanges: hasChanges)
     }
 
     public var branchComparisonChanges: AnyPublisher<Void, Never> {

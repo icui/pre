@@ -812,9 +812,9 @@ extension IPadModel: GitChangesModel {
     }
 
     var configuredDefaultBranch: String? { settings.configuredDefaultBranch }
-    var hostMayHaveNewCommits: Bool {
-        guard let git, let host = runHost?.id else { return false }
-        return hostBranches?.mayHaveNewCommits(in: git, on: host) ?? true
+    var mergeHostStatus: GitMergeHostStatus? {
+        guard let git, let host = runHost?.id else { return nil }
+        return hostBranches?.mergeHostStatus(in: git, on: host) ?? .init(mayHaveNewCommits: true)
     }
 
     func performMerge(into target: String) async throws -> BranchMerge? {

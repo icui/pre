@@ -96,7 +96,7 @@ public struct TitlebarBranchControl: View {
     let newBranch: () -> Void
     let canMerge: Bool
     let configuredDefaultBranch: String?
-    let hostMayHaveNewCommits: Bool
+    let mergeHostStatus: GitMergeHostStatus?
     let updateFrom: (_ base: String) -> Void
     let syncAndMerge: (_ base: String) -> Void
     let mergeInto: (_ target: String) -> Void
@@ -104,7 +104,7 @@ public struct TitlebarBranchControl: View {
     @StateObject private var checkmark = MergeCheckmark()
 
     public init(repo: GitWorkspace, switchingTo: String? = nil, merge: BranchMerge?, showsName: Bool = true, worktrees: Worktrees? = nil,
-                switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?, hostMayHaveNewCommits: Bool,
+                switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?, mergeHostStatus: GitMergeHostStatus?,
                 updateFrom: @escaping (_ base: String) -> Void, syncAndMerge: @escaping (_ base: String) -> Void,
                 mergeInto: @escaping (_ target: String) -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
@@ -116,7 +116,7 @@ public struct TitlebarBranchControl: View {
         self.newBranch = newBranch
         self.canMerge = canMerge
         self.configuredDefaultBranch = configuredDefaultBranch
-        self.hostMayHaveNewCommits = hostMayHaveNewCommits
+        self.mergeHostStatus = mergeHostStatus
         self.updateFrom = updateFrom
         self.syncAndMerge = syncAndMerge
         self.mergeInto = mergeInto
@@ -163,7 +163,7 @@ public struct TitlebarBranchControl: View {
             }
             Button("New Branch…", action: newBranch)
                 .disabled(progress != nil)
-            BranchMergeItems(repo: repo, configuredDefaultBranch: configuredDefaultBranch, hostMayHaveNewCommits: hostMayHaveNewCommits,
+            BranchMergeItems(repo: repo, configuredDefaultBranch: configuredDefaultBranch, mergeHostStatus: mergeHostStatus,
                              update: updateFrom, sync: syncAndMerge, merge: mergeInto)
                 .disabled(!canMerge)
             Divider()

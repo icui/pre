@@ -40,8 +40,8 @@ public protocol GitChangesModel: ObservableObject {
     func performMerge(_ name: String) async throws -> BranchMerge.Phase?
     /// The `workspace.defaultBranch` setting, or nil to detect it.
     var configuredDefaultBranch: String? { get }
-    /// Whether the selected host may have more commits on this branch or its base.
-    var hostMayHaveNewCommits: Bool { get }
+    /// The selected host’s last branch comparison and uncommitted changes.
+    var mergeHostStatus: GitMergeHostStatus? { get }
     /// Switches to `target` and merges the current branch into it. Returns once the window has read the result, or nil when it
     /// stopped and the person knows why.
     func performMerge(into target: String) async throws -> BranchMerge?
@@ -158,7 +158,7 @@ public struct GitCommitHost {
 struct BranchMergeItems: View {
     let repo: GitWorkspace
     let configuredDefaultBranch: String?
-    let hostMayHaveNewCommits: Bool
+    let mergeHostStatus: GitMergeHostStatus?
     let update: (_ base: String) -> Void
     let sync: (_ base: String) -> Void
     let merge: (_ target: String) -> Void
@@ -167,10 +167,10 @@ struct BranchMergeItems: View {
         if let source = repo.checkedOutBranch, repo.operation == nil {
             let base = repo.baseBranch(configuredDefault: configuredDefaultBranch)
             if let base {
-                let relation = hostMayHaveNewCommits ? nil : repo.baseRelation.flatMap { $0.base == base ? $0 : nil }
-                item("Update from “\(base)”", isUpToDate: relation?.hasBase == true) { update(base) }
+                let relation = mergeHostStatus?.mayHaveNewCommits == true ? nil : repo.baseRelation.flatMap { $0.base == base ? $0 : nil }
+                item("Update from “\(base)”", disabledReason: relation?.hasBase == true ? "Up to date" : nil) { update(base) }
                     .help("Merge the latest commits of “\(base)” on this device into “\(source)”")
-                item("Sync “\(base)” and Merge", isUpToDate: relation?.isInBase == true) { sync(base) }
+                item("Sync “\(base)” and Merge", disabledReason: syncDisabledReason(relation)) { sync(base) }
                     .help("Merge the latest commits of “\(base)” on this device into “\(source)”, then merge “\(source)” into “\(base)”. You stay on “\(source)”")
             }
             let first = base ?? repo.defaultBranch(configured: configuredDefaultBranch), others = repo.branches.filter { $0 != source }
@@ -187,13 +187,19 @@ struct BranchMergeItems: View {
         }
     }
 
+    private func syncDisabledReason(_ relation: GitBaseRelation?) -> String? {
+        if !repo.status.changes.isEmpty { return "Uncommitted changes on this device" }
+        if mergeHostStatus?.hasUncommittedChanges == true { return "Uncommitted changes on the host" }
+        return relation?.isInBase == true ? "Up to date" : nil
+    }
+
     /// A menu shows the second text as a subtitle.
-    private func item(_ title: String, isUpToDate: Bool, action: @escaping () -> Void) -> some View {
+    private func item(_ title: String, disabledReason: String?, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-            if isUpToDate { Text("Up to date") }
+            if let disabledReason { Text(disabledReason) }
         }
-        .disabled(isUpToDate)
+        .disabled(disabledReason != nil)
     }
 }
 
@@ -227,7 +233,7 @@ struct GitRepositoryBar<Model: GitChangesModel>: View {
             }
             if !repo.branches.isEmpty { Divider() }
             Button("New Branch…") { model.newBranch() }
-            BranchMergeItems(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch, hostMayHaveNewCommits: model.hostMayHaveNewCommits,
+            BranchMergeItems(repo: repo, configuredDefaultBranch: model.configuredDefaultBranch, mergeHostStatus: model.mergeHostStatus,
                              update: { model.mergeBranch($0) }, sync: { model.syncAndMerge($0) },
                              merge: { model.mergeCurrentBranch(into: $0) })
                 .disabled(!model.canMergeCurrentBranch)

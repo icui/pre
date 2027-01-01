@@ -629,16 +629,24 @@ import Testing
                                 commits: [], branches: ["main", "feature"])
         repo.baseRelation = await service.baseRelation(in: repo, configuredDefault: nil)
         #expect(repo.baseRelation?.hasBase == true)
-        #expect(s.sync.mayHaveNewCommits(in: repo, on: s.host.id))
+        #expect(s.sync.mergeHostStatus(in: repo, on: s.host.id).mayHaveNewCommits)
 
         await s.sync.refresh(context, on: s.host)
         #expect(s.standing("main")?.relation == .equal)
-        #expect(!s.sync.mayHaveNewCommits(in: repo, on: s.host.id))
+        #expect(!s.sync.mergeHostStatus(in: repo, on: s.host.id).mayHaveNewCommits)
+
+        let feature = try #require(try await s.prepare()).path
+        try s.write("pending", "a.txt", at: feature)
+        await s.sync.refresh(context, on: s.host)
+        #expect(s.sync.mergeHostStatus(in: repo, on: s.host.id).hasUncommittedChanges)
+        try await s.git("restore", "a.txt", at: feature)
+        await s.sync.refresh(context, on: s.host)
+        #expect(!s.sync.mergeHostStatus(in: repo, on: s.host.id).hasUncommittedChanges)
 
         s.owner.shutdown()
         await s.sync.refresh(context, on: s.host)
         #expect(s.sync.problem(root: s.repo, host: s.host.id) != nil)
-        #expect(s.sync.mayHaveNewCommits(in: repo, on: s.host.id))
+        #expect(s.sync.mergeHostStatus(in: repo, on: s.host.id).mayHaveNewCommits)
     }
 
     @Test func anUnreachableHostNeverMergesOrDeletesHere() async throws {
