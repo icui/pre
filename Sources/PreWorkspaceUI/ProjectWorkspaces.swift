@@ -409,10 +409,6 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        #if os(iOS)
-        .contentShape(.hoverEffect, Capsule())
-        .hoverEffect(.highlight)
-        #endif
         .help("Workspaces")
         .accessibilityLabel("Workspaces Menu")
     }

@@ -130,10 +130,14 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    let x = layout.x[index] - layout.scroll
                     pill(item, content: content.pills[index], width: layout.widths[index])
-                        .offset(x: layout.x[index] - layout.scroll)
+                        .modifier(PillHover(x: x, width: layout.widths[index], stripWidth: width))
+                        .offset(x: x)
                 }
-                more.offset(x: layout.moreX - layout.scroll)
+                more
+                    .modifier(PillHover(x: layout.moreX - layout.scroll, width: StripMetrics.collapsed, stripWidth: width))
+                    .offset(x: layout.moreX - layout.scroll)
             }
             .frame(width: width, height: StripMetrics.height, alignment: .leading)
             .clipped()
@@ -175,8 +179,7 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
         }
         .buttonStyle(PillButtonStyle { [switcher] in switcher.setPressed(item.id, $0) })
         #if os(iOS)
-        .contentShape([.contextMenuPreview, .hoverEffect], Capsule())
-        .hoverEffect(.highlight)
+        .contentShape(.contextMenuPreview, Capsule())
         .contextMenu { menu(item) } preview: { PillPreview(pill: content) }
         #else
         .contextMenu { menu(item) }
@@ -192,6 +195,27 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
         if item.id != group.items.first?.id {
             Button("Delete Workspace…", systemImage: "trash", role: .destructive) { delete(item) }
         }
+    }
+}
+
+/// The pointer highlight on iPad. The system draws it above the strip's clipping and drops it for a cut shape,
+/// so only pills entirely in view have one.
+private struct PillHover: ViewModifier {
+    let isEnabled: Bool
+
+    init(x: CGFloat, width: CGFloat, stripWidth: CGFloat) {
+        // Allow for rounding at the edges.
+        isEnabled = x > -0.5 && x + width < stripWidth + 0.5
+    }
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .contentShape(.hoverEffect, Capsule())
+            .hoverEffect(.highlight, isEnabled: isEnabled)
+        #else
+        content
+        #endif
     }
 }
 
