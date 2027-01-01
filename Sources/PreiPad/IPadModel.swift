@@ -367,6 +367,7 @@ final class IPadModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             reconcileMerge(previous: oldValue)
+            workspaces?.gitChanged(in: self, from: oldValue)
         }
     }
     var changedFileCount: Int {

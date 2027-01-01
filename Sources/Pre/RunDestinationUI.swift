@@ -118,6 +118,8 @@ extension WorkspaceWindowModel {
     /// How to replace a workspace's host that was removed, for alerts.
     static let chooseRunHostHint = "Choose another place under Workspace › Run On."
 
+    var mergesOnHost: Bool { runDestinationPreference.host.hostID != nil }
+
     /// The host where this workspace's branches are merged and deleted, or nil for This Mac. One that was removed is never replaced by this Mac.
     func gitHost() throws -> ExecutionHostProfile? {
         let chosen = runDestinationPreference.host

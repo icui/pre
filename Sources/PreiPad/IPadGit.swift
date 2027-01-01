@@ -175,6 +175,7 @@ extension IPadModel: GitChangesModel {
         gitRefreshToken = token
         let fallbackName = gitAuthorName
         let fallbackEmail = gitAuthorEmail
+        let configuredDefault = configuredDefaultBranch
         gitRefresh = Task {
             let outcome = await Task.detached { () -> GitRefreshOutcome in
                 do {
@@ -196,6 +197,10 @@ extension IPadModel: GitChangesModel {
                     let branches = (try? await service.branches().map(\.name)) ?? []
                     let recordedBase = (try? await service.branchBase(status.branch)) ?? nil
                     let remotes = (try? await service.remotes()) ?? []
+                    let baseRelation = await service.baseRelation(
+                        in: GitWorkspace(root: root, status: status, canTrashUntracked: false, commits: [], branches: branches,
+                                         recordedBase: recordedBase, remotes: remotes),
+                        configuredDefault: configuredDefault)
                     let stagedStats = (try? await service.lineStats(staged: true)) ?? [:]
                     let unstagedStats = (try? await service.lineStats(staged: false)) ?? [:]
                     let untrackedStats = Self.untrackedLineStats(for: status.changes, root: root)
@@ -205,8 +210,8 @@ extension IPadModel: GitChangesModel {
                     let canTrash = (try? FileManager.default.url(for: .trashDirectory, in: .userDomainMask,
                                                                  appropriateFor: root, create: true)) != nil
                     return .loaded(
-                        status: status, canTrashUntracked: canTrash, commits: commits, branches: branches, recordedBase: recordedBase, remotes: remotes,
-                        operation: operation, stagedLineStats: stagedStats, unstagedLineStats: unstagedStats,
+                        status: status, canTrashUntracked: canTrash, commits: commits, branches: branches, recordedBase: recordedBase,
+                        baseRelation: baseRelation, remotes: remotes, operation: operation, stagedLineStats: stagedStats, unstagedLineStats: unstagedStats,
                         untrackedLineStats: untrackedStats, limitations: nonLockLimitations,
                         staleLocks: staleLocks, mergeMessage: mergeMsg
                     )
@@ -218,10 +223,10 @@ extension IPadModel: GitChangesModel {
             }.value
             guard gitRefreshToken == token, workspace?.root == root else { return }
             switch outcome {
-            case .loaded(let status, let canTrashUntracked, let commits, let branches, let recordedBase, let remotes, let operation,
+            case .loaded(let status, let canTrashUntracked, let commits, let branches, let recordedBase, let baseRelation, let remotes, let operation,
                          let stagedLineStats, let unstagedLineStats, let untrackedLineStats,
                          let limitations, let staleLocks, let mergeMessage):
-                let gitWorkspace = GitWorkspace(
+                var gitWorkspace = GitWorkspace(
                     root: root,
                     status: status,
                     canTrashUntracked: canTrashUntracked,
@@ -234,6 +239,7 @@ extension IPadModel: GitChangesModel {
                     unstagedLineStats: unstagedLineStats,
                     untrackedLineStats: untrackedLineStats
                 )
+                gitWorkspace.baseRelation = baseRelation
                 gitRepositoryError = nil
                 gitLimitations = limitations
                 gitStaleLocks = staleLocks
@@ -278,6 +284,7 @@ extension IPadModel: GitChangesModel {
             commits: [SmartEntry],
             branches: [String],
             recordedBase: String?,
+            baseRelation: GitBaseRelation?,
             remotes: [String],
             operation: GitOperation?,
             stagedLineStats: [String: GitLineStat],
@@ -805,6 +812,7 @@ extension IPadModel: GitChangesModel {
     }
 
     var configuredDefaultBranch: String? { settings.configuredDefaultBranch }
+    var mergesOnHost: Bool { selectedProject.flatMap { library.project($0)?.runHost } != nil }
 
     func performMerge(into target: String) async throws -> BranchMerge? {
         guard let hostBranches else { throw GitServiceError.refused("Branch merging is unavailable.") }

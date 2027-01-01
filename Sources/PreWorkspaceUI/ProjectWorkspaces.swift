@@ -61,6 +61,12 @@ import SwiftUI
     private var observations: [UUID: AnyCancellable] = [:]
     private var key: String?
     public var all: [Model] { models.isEmpty ? [main] : Array(models.values) }
+    /// `model` has read Git again. When its branch moved, workspaces based on that branch compare with it again.
+    public func gitChanged(in model: Model, from old: GitWorkspace?) {
+        guard let old, let new = model.git, let branch = new.checkedOutBranch, old.root == new.root,
+              old.checkedOutBranch == branch, old.status.oid != new.status.oid else { return }
+        for other in all where other !== model && other.git?.baseRelation?.base == branch { other.refreshCheckout() }
+    }
     var items: [Item] { catalog.items }
     var selected: UUID { catalog.selected }
     var current: Item { items.first { $0.id == selected } ?? items[0] }
@@ -78,6 +84,8 @@ import SwiftUI
             guard let self else { return }
             if toolbarOwner !== active { toolbarOwner = active }
             active.windowSettled()
+            // Another workspace can have moved this one's base, even with no workspace on it.
+            active.refreshCheckout()
         }
     }
 

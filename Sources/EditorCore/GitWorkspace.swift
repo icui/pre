@@ -62,6 +62,21 @@ public struct BranchMerge: Equatable, Sendable {
     }
 }
 
+/// What the current branch and its base have of each other, among the commits on this device.
+public struct GitBaseRelation: Equatable, Sendable {
+    public let base: String
+    /// The current branch already has the base's latest commit.
+    public let hasBase: Bool
+    /// The base already has the current branch's latest commit.
+    public let isInBase: Bool
+
+    public init(base: String, ahead: Int, behind: Int) {
+        self.base = base
+        hasBase = behind == 0
+        isInBase = ahead == 0
+    }
+}
+
 public struct GitWorkspace: Equatable, Sendable {
     public let root: URL
     public let canTrashUntracked: Bool
@@ -71,6 +86,8 @@ public struct GitWorkspace: Equatable, Sendable {
     public let branches: [String]
     /// The branch the current one was created from in Pre, if that's known.
     public let recordedBase: String?
+    /// Nil without a base branch, or when Git couldn't compare them.
+    public var baseRelation: GitBaseRelation?
     /// Remote names, for publishing a branch that has no upstream yet.
     public let remotes: [String]
     /// A merge, rebase or cherry-pick Git stopped in the middle of.
