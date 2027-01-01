@@ -168,6 +168,13 @@ public struct HostGitService: GitService, GitWorktrees {
         return output.outcome.isSuccess && !base.isEmpty ? base : nil
     }
 
+    public func aheadBehind(base: String) async throws -> (ahead: Int, behind: Int) {
+        let args = ["rev-list", "--left-right", "--count", "HEAD...refs/heads/" + base, "--"]
+        let counts = String(decoding: try await read(args), as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Int($0) }
+        guard counts.count == 2 else { throw GitServiceError.failed("Git couldn’t compare the branch with “\(base)”.") }
+        return (counts[0], counts[1])
+    }
+
     /// Only a default for the branch menu, so a failure doesn't fail the write it follows.
     private func recordBase(_ base: String?, of branch: String) async {
         guard let base else { return }

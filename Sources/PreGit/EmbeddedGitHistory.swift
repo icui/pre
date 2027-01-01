@@ -273,6 +273,15 @@ extension GitRepository {
         return git_reference_symbolic_target(ref).map { String(cString: $0) }
     }
 
+    /// As `git rev-list --left-right --count HEAD...refs/heads/<base>`.
+    func aheadBehind(base: String) throws -> (ahead: Int, behind: Int) {
+        var head = git_oid(), other = git_oid(), ahead = 0, behind = 0
+        try GitError.check(git_reference_name_to_id(&head, pointer, "HEAD"))
+        try GitError.check(git_reference_name_to_id(&other, pointer, "refs/heads/" + base))
+        try GitError.check(git_graph_ahead_behind(&ahead, &behind, pointer, &head, &other))
+        return (ahead, behind)
+    }
+
     /// Branch Changes of `branch` against `base`, as `git diff -M base...branch` and `git rev-list --count base..branch`.
     public func compareBranch(base: String, branch: String) throws -> GitBranchComparison {
         var options = git_diff_options()

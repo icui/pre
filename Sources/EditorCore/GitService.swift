@@ -317,6 +317,8 @@ public protocol GitService: Sendable {
     func revertTo(_ commit: String) async throws
     /// The branch that `branch` was created from in Pre, if that's known.
     func branchBase(_ branch: String) async throws -> String?
+    /// How many commits HEAD has that the local branch `base` doesn't, and the other way around.
+    func aheadBehind(base: String) async throws -> (ahead: Int, behind: Int)
     /// Creates a branch at `startPoint` (HEAD when nil) and switches to it, keeping local changes. At HEAD, the current branch becomes
     /// its base.
     func createBranch(_ name: String, at startPoint: String?) async throws
@@ -384,5 +386,14 @@ extension GitChange {
     public func paths(side: Character) -> [String] {
         guard side == "R", let original else { return [path] }
         return [original, path]
+    }
+}
+
+extension GitService {
+    /// Compares the branch checked out in `repo` with the base its branch menu names.
+    public func baseRelation(in repo: GitWorkspace, configuredDefault: String?) async -> GitBaseRelation? {
+        guard let base = repo.baseBranch(configuredDefault: configuredDefault),
+              let counts = try? await aheadBehind(base: base) else { return nil }
+        return GitBaseRelation(base: base, ahead: counts.ahead, behind: counts.behind)
     }
 }

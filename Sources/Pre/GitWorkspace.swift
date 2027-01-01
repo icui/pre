@@ -936,19 +936,22 @@ extension WorkspaceWindowModel {
             return stats
         }.value
         guard !Task.isCancelled else { return }
-        gitProblem = ""
         // A fresh volume may have no per-user Trash until the first item is moved there.
         let canTrashUntracked = !untrackedPaths.isEmpty && (try? FileManager.default.url(
             for: .trashDirectory, in: .userDomainMask, appropriateFor: root, create: true
         )) != nil
-        git = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
-                           commits: commits, branches: branches, recordedBase: recordedBase,
-                           remotes: remotes, operation: operation,
-                           worktrees: worktrees,
-                           worktreeChangeCounts: worktreeChangeCounts,
-                           stagedLineStats: stagedLineStats,
-                           unstagedLineStats: unstagedLineStats,
-                           untrackedLineStats: untrackedLineStats)
+        var repo = GitWorkspace(root: root, status: status, canTrashUntracked: canTrashUntracked,
+                                commits: commits, branches: branches, recordedBase: recordedBase,
+                                remotes: remotes, operation: operation,
+                                worktrees: worktrees,
+                                worktreeChangeCounts: worktreeChangeCounts,
+                                stagedLineStats: stagedLineStats,
+                                unstagedLineStats: unstagedLineStats,
+                                untrackedLineStats: untrackedLineStats)
+        repo.baseRelation = await service.baseRelation(in: repo, configuredDefault: configuredDefaultBranch)
+        guard !Task.isCancelled else { return }
+        gitProblem = ""
+        git = repo
         refreshGitHub()
         // Fill in Git's merge message once, when a merge stops on a conflict.
         if let mergeMessage, GitCommit.isBlank(commitMessage) {

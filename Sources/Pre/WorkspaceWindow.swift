@@ -15,6 +15,7 @@ final class WorkspaceWindowModel: ObservableObject {
     @Published var git: GitWorkspace? {
         didSet {
             reconcileMerge(previous: oldValue)
+            workspaces?.gitChanged(in: self, from: oldValue)
             gitRevision += 1
             guard oldValue?.root != git?.root else {
                 // Amend was meant for the commit that was HEAD.
