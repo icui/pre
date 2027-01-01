@@ -173,24 +173,11 @@ struct IPadChatText: UIViewRepresentable {
             let name = language?.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
             let registry = SyntaxRegistry.builtIn
             registry.named(name)?.enumerate(text, in: registry) { kind, range in
-                if let color = color(kind) { code.addAttribute(.foregroundColor, value: color, range: range) }
+                code.addAttribute(.foregroundColor, value: kind.defaultColor, range: range)
             }
             return code
         case .prose(let blocks):
             return prose(blocks, body: body)
-        }
-    }
-
-    private static func color(_ kind: SyntaxKind) -> UIColor? {
-        switch kind.root {
-        case .comment: .paneSecondaryLabel
-        case .string, .diffDeleted: .systemRed
-        case .keyword: .systemPurple
-        case .number: .systemBlue
-        case .type: .systemTeal
-        case .attribute: .systemOrange
-        case .diffInserted: .systemGreen
-        default: nil
         }
     }
 

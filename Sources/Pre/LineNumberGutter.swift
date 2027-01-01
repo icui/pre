@@ -273,28 +273,9 @@ final class LineNumberGutter: NSView {
             draw(1, lineRect: NSRect(x: 0, y: 0, width: 1, height: height), baseline: textView.font?.ascender ?? font.ascender)
             return
         }
-        guard let viewport = manager.textViewportLayoutController.viewportRange else { return }
-        let end = manager.offset(of: viewport.endLocation)
         let bottom = convert(NSPoint(x: 0, y: bounds.maxY), to: textView).y - inset.y
-        manager.enumerateTextLayoutFragments(from: viewport.location, options: [.ensuresLayout]) { fragment in
-            let start = manager.offset(of: fragment.rangeInElement.location)
-            if start >= end && start < length { return false }
-            let frame = fragment.layoutFragmentFrame
-            if frame.minY > bottom { return false }
-            for (position, line) in fragment.textLineFragments.enumerated() {
-                let number: Int
-                if position == 0, index.isLineStart(start) {
-                    number = index.lineNumber(at: start)
-                } else if line.characterRange.length == 0, line.characterRange.location > 0 {
-                    // The empty last line after a trailing line break.
-                    number = index.lineNumber(at: length)
-                } else {
-                    continue
-                }
-                let rect = line.typographicBounds.offsetBy(dx: frame.minX, dy: frame.minY)
-                draw(number, lineRect: rect, baseline: line.glyphOrigin.y)
-            }
-            return start < length
+        manager.enumerateNumberedLines(index, length: length, above: bottom) { number, rect, baseline in
+            draw(number, lineRect: rect, baseline: baseline)
         }
     }
 }

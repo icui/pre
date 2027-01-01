@@ -62,10 +62,6 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | Item | Where | Why it exists | Plan |
 |---|---|---|---|
 
-## TextKit 2 validation
-
-**Remove** the iPad `-PreTextKit` sample editor (`TextKitLab`, iOS only), `TextKitSample`, temporary PreProbe files and the iPad launch branch after the physical iPad comparison in step 41 and the iPad editor switch. The Mac editor runs on TextKit 2 and has no prototype access (step 3). See [measurements and launch commands](textkit-validation.md).
-
 ## Design notes
 
 - [iPad gestures, popups and animation](ipad-presentation-rewrite.md) records the proposed presentation rewrite and device checks while host plan tools are unavailable. Remove the note and this entry once the workspace plan captures the decision and checks, or if the proposal is dropped.

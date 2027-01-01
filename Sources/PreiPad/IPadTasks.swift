@@ -270,13 +270,9 @@ extension IPadModel {
                              selection: range.length > 0 ? string.substring(with: range) : nil)
     }
 
-    func noteSelection(_ selection: TextSelection?, in url: URL) {
-        guard let text = buffers[url]?.text else { return }
-        if case .selection(let range)? = selection?.indices {
-            editorSelections[url] = NSRange(range, in: text)
-        } else {
-            editorSelections[url] = nil
-        }
+    func noteSelection(_ range: NSRange, in url: URL) {
+        guard buffers[url] != nil else { return }
+        editorSelections[url] = range
     }
 
     func approve(_ approval: IPadTaskApproval) {
