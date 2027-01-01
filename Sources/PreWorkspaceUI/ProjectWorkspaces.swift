@@ -410,10 +410,10 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
             }
             commands
         } label: {
-            // `StripLayers` draws it.
+            // `StripLayers` draws it. The gap before it also opens the menu.
             Color.clear
-                .frame(width: StripMetrics.collapsed, height: StripMetrics.height)
-                .contentShape(Capsule())
+                .frame(width: StripMetrics.gap + StripMetrics.more, height: StripMetrics.height)
+                .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)

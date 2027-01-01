@@ -142,9 +142,9 @@ final class StripLayersView: StripPlatformView {
             layers.text.position = CGPoint(x: 0, y: height / 2)
         }
         more.container.backgroundColor = content.fill.cgColor
-        more.container.bounds.size = CGSize(width: StripMetrics.collapsed, height: height)
+        more.container.bounds.size = CGSize(width: StripMetrics.more, height: height)
         more.icon.bounds.size = iconSize
-        more.icon.position = CGPoint(x: StripMetrics.collapsed / 2, y: height / 2)
+        more.icon.position = CGPoint(x: StripMetrics.more / 2, y: height / 2)
         set(more.icon, StripImages.icon("ellipsis", isUnread: false, tint: Color(content.secondary), size: iconSize, scale: content.scale), content.scale)
     }
 

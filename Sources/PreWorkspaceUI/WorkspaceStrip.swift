@@ -55,6 +55,9 @@ enum StripMetrics {
     static var nativeFont: NSFont { .systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .medium) }
     #endif
 
+    /// The menu's pill is round, which sets it apart from the workspaces.
+    static var more: CGFloat { height }
+
     /// Room for the icon, which varies a little by symbol.
     static var iconWidth: CGFloat { icon * 1.4 }
 
@@ -85,7 +88,7 @@ struct StripLayout {
 
     init(textWidths: [CGFloat], expansions: [CGFloat], width: CGFloat) {
         typealias M = StripMetrics
-        let others = CGFloat(textWidths.count) * (M.collapsed + M.gap)
+        let others = CGFloat(textWidths.count - 1) * (M.collapsed + M.gap) + M.gap + M.more
         let limit = Self.limit(width)
         var center: CGFloat = 0, weight: CGFloat = 0
         for (index, (text, expansion)) in zip(textWidths, expansions).enumerated() {
@@ -94,13 +97,13 @@ struct StripLayout {
             x.append(total)
             widths.append(pill)
             // The menu can't be selected, so the last workspace brings it fully into view.
-            let trailing = index == textWidths.count - 1 ? M.gap + M.collapsed : 0
+            let trailing = index == textWidths.count - 1 ? M.gap + M.more : 0
             center += (total + (pill + trailing) / 2) * expansion
             weight += expansion
             total += pill + M.gap
         }
         moreX = total
-        total += M.collapsed
+        total += M.more
         if weight > 0 { scroll = min(max(center / weight - width / 2, 0), max(total - width, 0)) }
     }
 }
@@ -136,8 +139,10 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
                         .offset(x: x)
                 }
                 more
-                    .modifier(PillHover(x: layout.moreX - layout.scroll, width: StripMetrics.collapsed, stripWidth: width))
-                    .offset(x: layout.moreX - layout.scroll)
+                    .modifier(PillHover(x: layout.moreX - layout.scroll, width: StripMetrics.more, stripWidth: width,
+                                        leading: StripMetrics.gap))
+                    // Its button also covers the gap before it.
+                    .offset(x: layout.moreX - layout.scroll - StripMetrics.gap)
             }
             .frame(width: width, height: StripMetrics.height, alignment: .leading)
             .clipped()
@@ -202,8 +207,11 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
 /// so only pills entirely in view have one.
 private struct PillHover: ViewModifier {
     let isEnabled: Bool
+    /// The part of the button before the pill.
+    let leading: CGFloat
 
-    init(x: CGFloat, width: CGFloat, stripWidth: CGFloat) {
+    init(x: CGFloat, width: CGFloat, stripWidth: CGFloat, leading: CGFloat = 0) {
+        self.leading = leading
         // Allow for rounding at the edges.
         isEnabled = x > -0.5 && x + width < stripWidth + 0.5
     }
@@ -211,7 +219,7 @@ private struct PillHover: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         content
-            .contentShape(.hoverEffect, Capsule())
+            .contentShape(.hoverEffect, PillShape(leading: leading))
             .hoverEffect(.highlight, isEnabled: isEnabled)
         #else
         content
@@ -220,6 +228,14 @@ private struct PillHover: ViewModifier {
 }
 
 #if os(iOS)
+private struct PillShape: Shape {
+    let leading: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Capsule().path(in: CGRect(x: rect.minX + leading, y: rect.minY, width: rect.width - leading, height: rect.height))
+    }
+}
+
 /// What lifts when holding a pill, since its button is clear.
 private struct PillPreview: View {
     let pill: StripContent.Pill
