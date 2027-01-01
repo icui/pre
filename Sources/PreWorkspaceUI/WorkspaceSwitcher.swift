@@ -7,9 +7,19 @@ import UIKit
 import AppKit
 #endif
 
+/// How far each pill is expanded, and how far the strip is pulled past its end, at one moment.
+struct StripPose {
+    var expansions: [UUID: CGFloat]
+    var pull: CGFloat
+
+    /// 1 for the selected workspace, 0 for the others, and between while moving. They add up to 1.
+    func expansion(_ id: UUID) -> CGFloat { min(max(expansions[id] ?? 0, 0), 1) }
+}
+
 /// The motion between workspaces, as numbers rather than SwiftUI animations: a switch can replace the
 /// window's views, and a new swipe can start before the last one settles. The group owns it, so new views
-/// pick up exactly where the old ones were.
+/// pick up exactly where the old ones were. The pills' motion is known ahead and goes to Core Animation;
+/// the content's fade waits for its views, so a display link steps it.
 @MainActor final class WorkspaceSwitcher: NSObject, ObservableObject {
     /// Critically damped, so nothing overshoots (see `Motion.spring`).
     private struct Spring {
@@ -18,13 +28,33 @@ import AppKit
         var velocity: CGFloat = 0
         var isSettled: Bool { abs(value - target) < 0.002 && abs(velocity) < 0.02 }
 
-        mutating func step(_ dt: CGFloat, omega: CGFloat) {
+        mutating func step(_ dt: CGFloat) {
+            let omega = CGFloat(2 * Double.pi / Motion.workspaceDuration)
             let distance = value - target
             let c = velocity + omega * distance
             let decay = exp(-omega * dt)
             value = target + (distance + c * dt) * decay
             velocity = (velocity - omega * c * dt) * decay
-            if isSettled { value = target; velocity = 0 }
+        }
+
+        mutating func finish() { value = target; velocity = 0 }
+    }
+
+    /// The strip's springs as they were at `start`.
+    private struct Strip {
+        var pills: [UUID: Spring] = [:]
+        var pull = Spring(value: 0, target: 0)
+        var start: CFTimeInterval = 0
+        /// By now every spring is within a fraction of a point of its target.
+        var end: CFTimeInterval = 0
+
+        func at(_ time: CFTimeInterval) -> Strip {
+            var strip = self
+            for key in strip.pills.keys {
+                if time >= end { strip.pills[key]?.finish() } else { strip.pills[key]?.step(max(time - start, 0)) }
+            }
+            if time >= end { strip.pull.finish() } else { strip.pull.step(max(time - start, 0)) }
+            return strip
         }
     }
 
@@ -34,59 +64,84 @@ import AppKit
         var next: UUID?
         /// Workspaces moved: 1 is all the way to the next one.
         var travel: CGFloat = 0
+        var pull: CGFloat = 0
 
         var target: UUID? { travel > 0 ? next : travel < 0 ? previous : nil }
     }
 
-    private struct State {
-        var pills: [UUID: Spring] = [:]
-        var drag: Drag?
-        /// How far the strip is pulled past its first or last workspace, in points.
-        var pull = Spring(value: 0, target: 0)
-        var reveal = Spring(value: 1, target: 1)
-    }
-
-    @Published private var state = State()
+    private var strip = Strip()
+    private var drag: Drag?
+    private let views = NSHashTable<StripLayersView>.weakObjects()
+    private var fade = Spring(value: 1, target: 1)
+    /// New content fades in once after a switch; a swipe that hasn't switched yet moves only the strip.
+    @Published private(set) var reveal: CGFloat = 1
     private var selected: UUID?
     private var link: CADisplayLink?
     private var lastFrame: CFTimeInterval?
+    /// The content has faded in during a swipe, which `settled` waits for.
+    private var settlesAfterDrag = false
     /// Called when a switch has finished moving, for what can wait until then.
     var settled: () -> Void = {}
     /// True during a swipe and just after, so lifting a finger over a pill doesn't also tap it.
     private(set) var ignoresTaps = false
-
-    /// 1 for the selected workspace, 0 for the others, and between while moving. They add up to 1.
-    func expansion(_ id: UUID) -> CGFloat {
-        var value = state.pills[id]?.value ?? 0
-        if let drag = state.drag, let target = drag.target {
-            if id == drag.from { value -= abs(drag.travel) }
-            if id == target { value += abs(drag.travel) }
-        }
-        return min(max(value, 0), 1)
-    }
-
-    var pull: CGFloat { state.pull.value }
-    /// New content fades in once after a switch; a swipe that hasn't switched yet moves only the strip.
-    var reveal: CGFloat { state.reveal.value }
     /// Fades out as the selected one fades in, where its views are still there.
     private(set) var leaving: UUID?
 
-    func select(_ id: UUID, animated: Bool) {
-        guard id != selected || !animated else { return }
+    // MARK: The strip's layers
+
+    func add(_ view: StripLayersView) { views.add(view) }
+    func setPressed(_ id: UUID, _ isPressed: Bool) { views.allObjects.forEach { $0.setPressed(id, isPressed) } }
+    private func moveViews() { views.allObjects.forEach { $0.move() } }
+
+    var motion: (start: CFTimeInterval, end: CFTimeInterval) { (strip.start, strip.end) }
+
+    func pose(at time: CFTimeInterval) -> StripPose {
+        let now = strip.at(time)
+        var pose = StripPose(expansions: now.pills.mapValues(\.value), pull: now.pull.value)
+        if let drag {
+            pose.pull += drag.pull
+            if let target = drag.target {
+                pose.expansions[drag.from, default: 0] -= abs(drag.travel)
+                pose.expansions[target, default: 0] += abs(drag.travel)
+            }
+        }
+        return pose
+    }
+
+    /// Restarts the springs from where they are now.
+    private func rebase() {
+        let now = CACurrentMediaTime()
+        strip = strip.at(now)
+        strip.pills = strip.pills.filter { $0.value.target != 0 || !$0.value.isSettled }
+        strip.start = now
+        strip.end = now + 1.6 * Motion.workspaceDuration
+    }
+
+    /// True when there is nothing to wait for. The caller then calls `settled` once its views follow.
+    func select(_ id: UUID, animated: Bool) -> Bool {
+        guard id != selected || !animated else { return false }
         foldDrag()
         let animates = animated && selected != nil && !Self.reducesMotion
         leaving = selected
         selected = id
-        for key in state.pills.keys { state.pills[key]?.target = 0 }
-        state.pills[id, default: Spring(value: 0, target: 1)].target = 1
+        settlesAfterDrag = false
         guard animates else {
-            state = State(pills: [id: Spring(value: 1, target: 1)])
+            strip = Strip(pills: [id: Spring(value: 1, target: 1)])
+            moveViews()
             stop()
-            settled()
-            return
+            fade.finish()
+            reveal = 1
+            return true
         }
-        state.reveal = Spring(value: 0, target: 1)
+        for key in strip.pills.keys { strip.pills[key]?.target = 0 }
+        strip.pills[id, default: Spring(value: 0, target: 1)].target = 1
+        moveViews()
+        // Send the motion off now: building the new views holds up this thread, and would hold it up too.
+        CATransaction.flush()
+        fade = Spring(value: 0, target: 1)
+        reveal = 0
         start()
+        return false
     }
 
     // MARK: Swiping
@@ -95,56 +150,62 @@ import AppKit
         guard let selected, let index = ids.firstIndex(of: selected) else { return }
         foldDrag()
         ignoresTaps = true
-        state.drag = Drag(from: selected, previous: index > 0 ? ids[index - 1] : nil,
-                          next: index + 1 < ids.count ? ids[index + 1] : nil)
-        state.pull = Spring(value: 0, target: 0)
+        drag = Drag(from: selected, previous: index > 0 ? ids[index - 1] : nil,
+                    next: index + 1 < ids.count ? ids[index + 1] : nil)
+        moveViews()
     }
 
     /// `distance` is how far the fingers move for one whole workspace.
     func swipe(_ translation: CGFloat, distance: CGFloat) {
-        guard var drag = state.drag else { return }
+        guard var drag else { return }
         let wasPastHalf = abs(drag.travel) > 0.5
         drag.travel = min(max(-translation / distance, -1), 1)
+        drag.pull = 0
         if drag.target == nil {
             drag.travel = 0
             // Nothing that way: give a little, less the further it's pulled.
-            state.pull.value = translation / (1 + abs(translation) / 24) * 0.6
-        } else {
-            state.pull.value = 0
+            drag.pull = translation / (1 + abs(translation) / 24) * 0.6
         }
-        state.drag = drag
+        self.drag = drag
+        moveViews()
         if (abs(drag.travel) > 0.5) != wasPastHalf { Self.tick() }
     }
 
     /// The workspace to switch to, or nil after springing back.
     func endSwipe(velocity: CGFloat, distance: CGFloat, cancelled: Bool = false) -> UUID? {
-        guard let drag = state.drag else { return nil }
+        guard let drag else { return nil }
         let speed = min(max(-velocity / distance, -8), 8)
         let projected = drag.travel + speed * 0.15
         let commits = !cancelled && abs(projected) > 0.5 && projected * drag.travel > 0
         let target = commits ? drag.target : nil
         foldDrag(speed: cancelled ? 0 : speed)
+        moveViews()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            if self?.state.drag == nil { self?.ignoresTaps = false }
+            if self?.drag == nil { self?.ignoresTaps = false }
         }
-        start()
+        if target == nil, settlesAfterDrag {
+            settlesAfterDrag = false
+            settled()
+        }
         return target
     }
 
     /// Hands the swipe's position and speed to the springs.
     private func foldDrag(speed: CGFloat = 0) {
-        guard let drag = state.drag else { return }
+        rebase()
+        guard let drag else { return }
+        strip.pull.value += drag.pull
         if let target = drag.target {
             let distance = abs(drag.travel), rate = drag.travel > 0 ? speed : -speed
-            state.pills[drag.from, default: Spring(value: 1, target: 1)].value -= distance
-            state.pills[drag.from]?.velocity -= rate
-            state.pills[target, default: Spring(value: 0, target: 0)].value += distance
-            state.pills[target]?.velocity += rate
+            strip.pills[drag.from, default: Spring(value: 1, target: 1)].value -= distance
+            strip.pills[drag.from]?.velocity -= rate
+            strip.pills[target, default: Spring(value: 0, target: 0)].value += distance
+            strip.pills[target]?.velocity += rate
         }
-        state.drag = nil
+        self.drag = nil
     }
 
-    // MARK: Frames
+    // MARK: The content's fade
 
     private func start() {
         guard link == nil else { return }
@@ -162,7 +223,6 @@ import AppKit
         // A display that sleeps or is unplugged stops sending frames, which would leave the workspace invisible.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 * Motion.scale) { [weak self] in
             guard let self, self.link === link, CACurrentMediaTime() - (self.lastFrame ?? 0) > 0.4 else { return }
-            self.stop()
             self.finish()
         }
     }
@@ -173,29 +233,19 @@ import AppKit
     }
 
     private func finish() {
-        guard state.drag == nil else { return }
-        for key in state.pills.keys { state.pills[key]?.step(100, omega: 1) }
-        state.pull = Spring(value: 0, target: 0)
-        state.reveal = Spring(value: 1, target: 1)
-        settled()
+        stop()
+        fade.finish()
+        reveal = 1
+        if drag == nil { settled() } else { settlesAfterDrag = true }
     }
 
     @objc private func frame(_ link: CADisplayLink) {
-        // A slow frame, such as the one that builds the new workspace's views, delays the motion
+        // A slow frame, such as the one that builds the new workspace's views, delays the fade
         // instead of skipping part of it.
         let elapsed = min(max(link.timestamp - (lastFrame ?? link.timestamp), 1.0 / 240), 1.0 / 30)
         lastFrame = link.timestamp
-        let dt = CGFloat(elapsed), omega = CGFloat(2 * Double.pi / Motion.workspaceDuration)
-        var next = state
-        for key in next.pills.keys { next.pills[key]?.step(dt, omega: omega) }
-        if next.drag == nil { next.pull.step(dt, omega: omega) }
-        next.reveal.step(dt, omega: omega)
-        next.pills = next.pills.filter { $0.value.target != 0 || !$0.value.isSettled }
-        state = next
-        if next.pills.values.allSatisfy(\.isSettled), next.pull.isSettled || next.drag != nil, next.reveal.isSettled {
-            stop()
-            if next.drag == nil { settled() }
-        }
+        fade.step(CGFloat(elapsed))
+        if fade.isSettled { finish() } else { reveal = fade.value }
     }
 
     static var reducesMotion: Bool {
