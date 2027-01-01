@@ -6,7 +6,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host and branch. The chat’s header [names the host](#chat-on-a-host).
 
-New chats use the agent, model and permission level in **Settings → Agents**. The capsule beside the message field shows an icon for the permission level, then the model. Tap it to choose an agent or model, or pick a tab under **Thinking effort** (when available) and **Permissions**. Use the sliders button at the top of the picker to show or hide models.
+New chats use the agent, model and permission level in **Settings → Agents**. The capsule beside the message field shows an icon for the permission level, then the model. Tap it to choose an agent or model, or pick a tab under **Thinking effort** (when available) and **Permissions**. Use **Configure Models…** at the end of the model list to show or hide models.
 
 To switch accounts, choose a [host profile](#remote-host-profiles) under **Settings → Agents → Profiles**. The choice applies to the project on that host, and changing accounts starts a new session with recent chat history. When the profile isn't the default, its name appears beside the model button; tap it to open those settings.
 
@@ -171,7 +171,7 @@ When the agent asks for approval, the chat shows **Allow**, **Deny** and **Allow
 
 When an agent asks you a question (multiple choice, checkboxes, or free text), the chat shows a question card and the sidebar row shows a needs-you badge. Choose one or more options or type your own answer and click **Submit**, or click **Cancel** to dismiss it without answering. This works across Claude Code, Codex, and Antigravity, including at the **Plan** permission level.
 
-In the model picker, tap the sliders button (**Configure Models…**) at the top right. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available above the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically.
+In the model picker, scroll to the end of the model list and choose **Configure Models…**. Scroll through **Model visibility** and use the switch beside each Claude Code or Codex model to show or hide it across chats. **Done** stays available above the list and returns you to the picker. Hiding a model preserves the choice in chats already using it. When a vendor catalog refreshes, new models appear automatically.
 
 Permissions are enforced per provider:
 

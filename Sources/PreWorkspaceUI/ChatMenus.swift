@@ -365,7 +365,6 @@ public struct ChatModelPopover: View {
     private final class PickerState: ObservableObject {
         @Published var configuring = false
         @Published var listHeight: CGFloat = 0
-        @Published var topBarHeight: CGFloat = 32
         @Published var baseBottomBarHeight: CGFloat = 42
         @Published var effortHeight: CGFloat = 54
     }
@@ -373,7 +372,7 @@ public struct ChatModelPopover: View {
     @StateObject private var state = PickerState()
 
     private static let maxPopoverHeight: CGFloat = 500
-    private static let topScrollMargin: CGFloat = 10
+    private static let topScrollMargin: CGFloat = 14
 
     private var visibleProviders: [ChatProvider] {
         if state.configuring { return [.claude, .codex, .antigravity] }
@@ -406,7 +405,7 @@ public struct ChatModelPopover: View {
         // applying maxHeight outside the safeAreaBars caps long lists to one height, and minHeight
         // reserves the effort controls' room on short lists that mix effort and non-effort models.
         let minPopoverHeight: CGFloat? = !state.configuring && anyModelHasEffort && !showEffort && state.listHeight > 0
-            ? min(Self.maxPopoverHeight, state.topBarHeight + Self.topScrollMargin + state.listHeight
+            ? min(Self.maxPopoverHeight, Self.topScrollMargin + state.listHeight
                   + state.baseBottomBarHeight + state.effortHeight)
             : nil
         let isRefreshing = store.isRefreshing(scope: scope, providers: providers)
@@ -433,34 +432,50 @@ public struct ChatModelPopover: View {
                         }
                     }
                 }
+                if !state.configuring {
+                    HStack {
+                        Button { state.configuring = true } label: {
+                            HStack(spacing: 6) {
+                                // Same leading column as the models' checkmarks.
+                                Image(systemName: "checkmark").hidden()
+                                    .overlay { Image(systemName: "slider.horizontal.3") }
+                                Text("Configure Models…")
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(.paneSecondary)
+                            #if os(iOS)
+                            .padding(.vertical, 6)
+                            #else
+                            .padding(.vertical, 3)
+                            #endif
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if isRefreshing { ProgressView().controlSize(.small) }
+                    }
+                    .padding(.top, 8)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.listHeight != $0 { state.listHeight = $0 } }
         }
+        // A new list for each screen, so configuring starts at the top rather than at its button.
+        .id(state.configuring)
         .contentMargins(.top, Self.topScrollMargin, for: .scrollContent)
         .scrollEdgeEffectStyle(.hard, for: .vertical)
         .safeAreaBar(edge: .top, spacing: 0) {
-            HStack {
-                Text(state.configuring ? "Model visibility" : "Choose a model")
-                    .font(.headline)
-                Spacer()
-                if isRefreshing {
-                    ProgressView().controlSize(.small)
-                }
-                if state.configuring {
+            if state.configuring {
+                HStack {
+                    Text("Model visibility").font(.headline)
+                    Spacer()
+                    if isRefreshing { ProgressView().controlSize(.small) }
                     Button("Done") { state.configuring = false }
-                } else {
-                    Button("Configure Models…", systemImage: "slider.horizontal.3") { state.configuring = true }
-                        .labelStyle(.iconOnly)
-                        .help("Configure Models…")
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.topBarHeight != $0 { state.topBarHeight = $0 } }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if !state.configuring {
