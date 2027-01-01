@@ -26,6 +26,7 @@ Tap **Settings…** in **Workspace (⋯)**. The layout and category names match 
 - **General**: whether utilities open as popups, and how many closed terminals to keep.
 - **Sidebar**: the open project's pinned entries, the order of entries below the divider and how many closed ones show, as described [below](#sidebar).
 - **Editor**: **Diff Layout**.
+- **Keyboard**: shortcuts for the commands the iPad has. Tap **+** beside a command, choose where the shortcut applies if it isn't everywhere, then press the keys on a connected keyboard. **Esc** cancels and **Reset** restores the defaults. These shortcuts stay on this iPad.
 - **Hosts**: your execution hosts, then **This iPad's SSH Key**. **Hosts…** in **Home** and **Manage Hosts…** in the location button’s menu open it directly. See *Execution hosts › On iPad*.
 - **Agents**: the agent, model, thinking effort and permission level new chats use, when idle chats move to past chats, usage limits, and each agent's settings. Chats run on the project's host, so the models and usage shown are that host's. Set up skills and voice on the Mac.
 - **Profiles**: for each execution host, its [host profiles](08-chats.md#remote-host-profiles) and the one the open project uses. Agents run only on hosts here, so the Mac's folder-based profiles don't apply.

@@ -262,9 +262,11 @@ public struct CommandRegistry: Sendable {
     }
 
     /// `overrides` is the `commands.keybindings` setting: a list of `{key, command, when}`
-    /// entries (`"-command"` removes).
-    public init(overrides: SettingValue? = nil) {
-        var builtIn = EditorCommand.allCases.flatMap(\.builtInBindings)
+    /// entries (`"-command"` removes). `commands` are the ones the app offers; the others bind
+    /// nothing, so they don't take keys from the ones it has.
+    public init(overrides: SettingValue? = nil, commands: [EditorCommand] = EditorCommand.allCases) {
+        let offered = Set(commands)
+        var builtIn = commands.flatMap(\.builtInBindings)
         var user: [KeyBinding] = []
         var issues: [String] = []
 
@@ -278,6 +280,7 @@ public struct CommandRegistry: Sendable {
                 issues.append("Unknown command ‘\(entry.command)’.")
                 continue
             }
+            guard offered.contains(command) else { continue }
             var key: String?
             if let raw = entry.key, !raw.isEmpty {
                 switch KeyChord.normalize(raw) {
@@ -361,6 +364,18 @@ public struct CommandRegistry: Sendable {
     }
 
     public func menuShortcut(_ command: EditorCommand) -> String? { shortcut(for: command, in: context) }
+
+    /// The binding a menu item shows in `context`, unless it asks for a pane or popup: choosing
+    /// the item by hand uses the default placement.
+    public func menuBinding(_ command: EditorCommand) -> KeyBinding? {
+        menuShortcut(command).flatMap { binding(forKey: $0, in: context) }.flatMap { $0.popup == nil ? $0 : nil }
+    }
+
+    /// The bindings in effect in `context` that no menu item answers to: a command's second and
+    /// later shortcuts, and those that ask for a pane or popup.
+    public var bindingsOutsideMenus: [KeyBinding] {
+        bindings.filter { binding(forKey: $0.key, in: context) == $0 && menuBinding($0.command) != $0 }
+    }
 
     /// A copy resolving menu shortcuts for `context`.
     public func with(context: KeyContext) -> CommandRegistry {

@@ -503,12 +503,7 @@ final class WorkspaceWindowModel: ObservableObject {
     /// inside that view.
     private func paneKeyFocusScope(for kind: SmartEntry.Kind?) -> KeyScope? {
         guard area.popup != nil || isPaneFocused, !isSidebarFocused, keyFocusScope != .inputBox else { return nil }
-        switch kind {
-        case .chat: return .chat
-        case .file: return .editor
-        case .terminal: return .terminal
-        default: return nil
-        }
+        return KeyContext.focusScope(for: kind)
     }
     @Published var inputText = ""
     /// Bumped by Go › Command Bar (⌘L); the input box takes focus when it changes.

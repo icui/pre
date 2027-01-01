@@ -242,7 +242,7 @@ struct IPadCommands: Commands {
         }
         CommandGroup(replacing: .newItem) {
             Button("New Window") { openWindow(id: ProjectWindow.sceneID) }
-                .keyboardShortcut("n", modifiers: .command)
+                .keyboardShortcut(newWindowShortcut)
         }
         CommandGroup(replacing: .saveItem) {
             button(.save)
@@ -283,12 +283,39 @@ struct IPadCommands: Commands {
         }
     }
 
+    /// ⌘N, unless it does something else where the focus is, such as New Chat in a chat.
+    private var newWindowShortcut: KeyboardShortcut? {
+        if let model, model.isRecordingShortcut || model.commands.binding(forKey: "cmd+n", in: model.commands.context) != nil { return nil }
+        return KeyboardShortcut("n", modifiers: .command)
+    }
+
     @ViewBuilder private func button(_ command: EditorCommand) -> some View {
         if let model {
             Button(command.descriptor.title) { model.perform(command) }
-                .commandShortcut(command, model.commands)
+                .keyboardShortcut(model.commands.menuBinding(command).flatMap { KeyboardShortcut(chord: $0.key) })
                 .disabled(!model.available(command))
         }
+    }
+}
+
+/// Answers to the shortcuts no menu item shows: a command's other shortcuts, and those that ask
+/// for a pane or popup.
+struct ShortcutsOutsideMenus: View {
+    @EnvironmentObject private var model: IPadModel
+
+    var body: some View {
+        ZStack {
+            ForEach(model.commands.bindingsOutsideMenus, id: \.self) { binding in
+                Button(binding.command.descriptor.title) { model.perform(binding.command, asPopup: binding.popup) }
+                    .keyboardShortcut(KeyboardShortcut(chord: binding.key))
+                    .disabled(!model.available(binding.command))
+            }
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        // UIKit rebuilds the menu bar before it looks up the next key.
+        .onChange(of: model.menuShortcuts) { UIMenuSystem.main.setNeedsRebuild() }
     }
 }
 

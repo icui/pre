@@ -477,7 +477,7 @@ struct IPadChat: View {
                     Image(systemName: "stop.circle.fill").font(.title2)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(window.isHidden ? nil : KeyboardShortcut(".", modifiers: .command))
+                .keyboardShortcut(window.isHidden || model.isRecordingShortcut ? nil : KeyboardShortcut(".", modifiers: .command))
                 .accessibilityLabel("Stop")
             }
             Button {

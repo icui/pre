@@ -44,6 +44,9 @@ private struct IPadSettingsContent: View {
             SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys()),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
             SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
+            SettingsCategory(.keyboard) { query in
+                KeyboardShortcutsSections.matchCount(query.text, value: keybindings, commands: IPadModel.shortcutCommands)
+            },
             SettingsCategory(.hosts, keywords: Self.hostsKeywords),
             SettingsCategory(.git, keywords: Self.gitKeywords),
             SettingsCategory(.agents, group: "Agents", settings: settings(AgentSettingsSections<EmptyView>.hostKeys()),
@@ -51,6 +54,8 @@ private struct IPadSettingsContent: View {
             SettingsCategory(.profiles, group: "Agents", keywords: Self.profileKeywords)
         ]
     }
+
+    private var keybindings: SettingValue? { model.settings.global.values[KeyboardShortcutsSections.settingKey] }
 
     private func editContext(_ query: SettingsQuery = SettingsQuery()) -> SettingsEditContext {
         SettingsEditContext(settings: model.settings, query: query, highlightedKey: navigation.highlightedKey,
@@ -158,6 +163,14 @@ private struct IPadSettingsContent: View {
             } footer: {
                 Text("SSH remotes sign in with the same key as hosts. It’s in Hosts.")
             }
+        case .keyboard:
+            KeyboardShortcutsSections(value: keybindings, commands: IPadModel.shortcutCommands, scopes: IPadModel.shortcutScopes,
+                                      query: context.query.text, capture: { [model] _, isOn in model.isRecordingShortcut = isOn },
+                                      edit: { change in
+                                          let key = KeyboardShortcutsSections.settingKey
+                                          model.set(key, to: change(model.settings.global.values[key]))
+                                      })
+                .disabled(context.isReadOnly(KeyboardShortcutsSections.settingKey))
         case .agents:
             agentsSections(context)
         case .profiles:

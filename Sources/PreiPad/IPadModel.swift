@@ -82,7 +82,12 @@ final class IPadModel: ObservableObject {
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published var recent = RecentFiles() { didSet { saveLayout() } }
-    @Published private(set) var settings: ResolvedSettings { didSet { noteChatActivity() } }
+    @Published private(set) var settings: ResolvedSettings {
+        didSet {
+            commandRegistry = Self.commandRegistry(settings)
+            noteChatActivity()
+        }
+    }
     /// Its own object, so opening it doesn't redraw the window while the dropdown animates.
     let commandPalette = CommandPaletteState()
     let settingsNavigation = AgentSettingsNavigation()
@@ -541,7 +546,28 @@ final class IPadModel: ObservableObject {
         emptyPanePins = ResolvedSettings(workspace: layer).stringArray(for: .emptyPanePinnedFolders)
     }
 
-    let commands = CommandRegistry()
+    private var commandRegistry: CommandRegistry
+    /// Settings is recording a shortcut, so no command takes the keys.
+    @Published var isRecordingShortcut = false
+
+    private static func commandRegistry(_ settings: ResolvedSettings) -> CommandRegistry {
+        CommandRegistry(overrides: settings.global.values[KeyboardShortcutsSections.settingKey], commands: shortcutCommands)
+    }
+
+    /// The shortcuts in effect for the focused pane or popup.
+    var commands: CommandRegistry {
+        if isRecordingShortcut { return CommandRegistry(commands: []) }
+        let kind = area.activeEntry.flatMap(entry(id:))?.kind
+        return commandRegistry.with(context: KeyContext(focus: KeyContext.focusScope(for: kind), pane: KeyContext.paneScope(for: kind)))
+    }
+
+    /// What the menu bar shows now, to notice when it changes.
+    var menuShortcuts: [String?] {
+        let commands = commands
+        return [commands.binding(forKey: "cmd+n", in: commands.context)?.command.rawValue, isRecordingShortcut ? "recording" : nil]
+            + Self.shortcutCommands.map { commands.menuBinding($0)?.key }
+    }
+
     let guide = GuideLibrary()
     let cards = CardPresenter()
     @Published var canvasFrame = CGRect.zero { didSet { cards.canvasChanged(to: canvasFrame) } }
@@ -571,7 +597,9 @@ final class IPadModel: ObservableObject {
     init(projects: IPadProjects, layoutsFolder: URL = .applicationSupportDirectory.appending(path: "Layouts")) {
         self.projects = projects
         self.layoutsFolder = layoutsFolder
-        settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
+        let settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
+        self.settings = settings
+        commandRegistry = Self.commandRegistry(settings)
         cards.entry = { [weak self] in self?.entry(id: $0) }
         cards.row = { [weak self] in self?.sidebarFrame($0) }
         plan.host = self
@@ -1593,6 +1621,10 @@ final class IPadModel: ObservableObject {
         .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
 
+    /// The commands that can have a shortcut here, and where one can apply.
+    static let shortcutCommands = menuCommands + [.unifiedInput]
+    static let shortcutScopes = KeyScope.allCases.filter { $0 != .inputBox && $0 != .sidebar }
+
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
         switch command {
@@ -1615,10 +1647,11 @@ final class IPadModel: ObservableObject {
         }
     }
 
-    func perform(_ command: EditorCommand) {
+    /// `asPopup` is the placement a shortcut asks for; nil uses the default.
+    func perform(_ command: EditorCommand, asPopup: Bool? = nil) {
         guard available(command) else { return }
         switch command {
-        case .home: open(.home(pinned: true))
+        case .home: open(.home(pinned: true), asPopup: asPopup)
         case .togglePreview:
             if let id = area.activeEntry, let file = SmartEntry.HostFile(id) {
                 hostModes[id] = (hostModes[id] ?? file.defaultMode) == .hostPreview ? .hostFile : .hostPreview
@@ -1639,15 +1672,17 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
         case .unifiedInput: commandPalette.open()
-        case .newChat: newChat()
+        case .newChat:
+            if let asPopup { open(addChat().entry, asPopup: asPopup) } else { newChat() }
         case .newTerminalWithOptions: showTerminalOptions()
-        case .findInFiles: open(.find())
-        case .showHistory: showHistory()
-        case .settings: open(.settings())
-        case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry) }
+        case .findInFiles: open(.find(), asPopup: asPopup)
+        case .showHistory: showHistory(asPopup: asPopup)
+        case .settings: open(.settings(), asPopup: asPopup)
+        case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry, asPopup: asPopup) }
         case .userGuide:
             guide.filter = ""
-            open(.userGuide)
+            open(.userGuide, asPopup: asPopup)
+        case .showPlan where asPopup != nil: open(.plan(for: plan.document), asPopup: asPopup)
         default: plan.perform(command)
         }
     }

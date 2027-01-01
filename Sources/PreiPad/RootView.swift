@@ -93,6 +93,7 @@ struct RootView: View {
         .modifier(IPadCloseChatModifier())
         .modifier(IPadClosePanesModifier())
         .modifier(IPadDeleteHistoryModifier())
+        .background { ShortcutsOutsideMenus() }
         .background { PlanDialogs(plan: model.plan).id(ObjectIdentifier(model)) }
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView()

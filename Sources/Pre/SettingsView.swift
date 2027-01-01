@@ -5,7 +5,6 @@ import SwiftUI
 
 /// Categories only the Mac has, beside the shared ones.
 extension SettingsCategoryID {
-    static let keyboard = SettingsCategoryID(title: "Keyboard", symbolName: "keyboard")
     static let environment = SettingsCategoryID(title: "Environment", symbolName: "terminal")
     static let skills = SettingsCategoryID(title: "Skills", symbolName: "wand.and.stars")
     static let voice = SettingsCategoryID(title: "Voice", symbolName: "waveform")
@@ -187,8 +186,7 @@ private struct SettingsContent: View {
             category(.sidebar, keywords: activeScope != .workspace ? [] : PinnedEntriesSection.keywords),
             category(.editor),
             category(.keyboard) { query in
-                let registry = CommandRegistry(overrides: settings.globalLayer.values["commands.keybindings"])
-                return EditorCommand.allCases.filter { KeyboardShortcutsSections.matches($0, query: query.text, registry: registry) }.count
+                KeyboardShortcutsSections.matchCount(query.text, value: settings.globalLayer.values[KeyboardShortcutsSections.settingKey])
             },
             category(.environment) { query in
                 // The PATH setting counts itself.
@@ -248,13 +246,13 @@ private struct SettingsContent: View {
                 SettingSwitchRow(.terminalOptionAsMeta, context: context)
             }
         }
-        Section {
-            Text("Shortcuts apply in every window. A shortcut for a specific place (Text Editor, Terminal…) wins over one for Everywhere, and yours win over the built-in ones.")
-                .font(.callout)
-                .foregroundStyle(.paneSecondary)
-        }
-        KeyboardShortcutsSections(settings: settings, query: context.query.text)
-            .disabled(context.isReadOnly("commands.keybindings"))
+        KeyboardShortcutsSections(value: settings.globalLayer.values[KeyboardShortcutsSections.settingKey], query: context.query.text,
+                                  capture: KeybindingDispatch.record,
+                                  edit: { change in
+                                      let key = KeyboardShortcutsSections.settingKey
+                                      settings.setGlobal(change(settings.globalLayer.values[key]), forKey: key)
+                                  })
+            .disabled(context.isReadOnly(KeyboardShortcutsSections.settingKey))
     }
 
     // MARK: - General
