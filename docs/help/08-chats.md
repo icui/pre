@@ -6,7 +6,7 @@ Ask a question about your code, or about how Pre works, without leaving the wind
 
 In a project, tap **⋯ → New Chat** or press **⌘K**. If the project has no host, tap **Choose Host**. This sets **Run On** for tasks, terminals and new chats. After its first message, a chat stays on that host and branch. The chat’s header [names the host](#chat-on-a-host).
 
-New chats use the agent, model and permission level in **Settings → Agents**. The capsule beside the message field shows the model and permission level. Tap it to choose an agent or model, or pick a tab under **Thinking effort** (when available) and **Permissions**. Use the sliders button at the top of the picker to show or hide models.
+New chats use the agent, model and permission level in **Settings → Agents**. The capsule beside the message field shows an icon for the permission level, then the model. Tap it to choose an agent or model, or pick a tab under **Thinking effort** (when available) and **Permissions**. Use the sliders button at the top of the picker to show or hide models.
 
 To switch accounts, choose a [host profile](#remote-host-profiles) under **Settings → Agents → Profiles**. The choice applies to the project on that host, and changing accounts starts a new session with recent chat history. When the profile isn't the default, its name appears beside the model button; tap it to open those settings.
 
@@ -224,7 +224,7 @@ When Claude starts a command in the background and ends its reply, the chat look
 
 ### Model and thinking effort
 
-The model button shows the model the next message uses, such as **Fable 5.2 · Ask**, or **Claude** for Claude Code's default. Click it to pick a model and a **Thinking effort** tab. The list comes from your Claude Code install. It updates when Claude starts, and when you open a Claude chat or the model picker after updating Claude Code. Until Claude first reports its models, it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
+The model button shows the model the next message uses, such as **Fable 5.2**, or **Claude** for Claude Code's default, after an icon for the permission level. On the Mac, point at the button to see the level's name. Click it to pick a model and a **Thinking effort** tab. The list comes from your Claude Code install. It updates when Claude starts, and when you open a Claude chat or the model picker after updating Claude Code. Until Claude first reports its models, it shows Claude's short names (Opus, Sonnet, Fable, Haiku). **Default** leaves the choice to Claude Code. A change applies from the next message, also in the middle of a chat, and is saved with the chat.
 
 A new chat starts with **Settings → Agents → Claude Model** and **Claude Reasoning Effort** when set.
 

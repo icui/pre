@@ -269,7 +269,7 @@ public enum ChatModelLabel {
     }
 }
 
-/// The composer keeps the active permission visible while effort stays inside the picker.
+/// The composer keeps the active permission visible as an icon while effort stays inside the picker.
 public struct ChatModelButton: View {
     let name: String
     let permission: AgentPermissionLevel
@@ -286,11 +286,9 @@ public struct ChatModelButton: View {
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(name).fontWeight(.medium)
-                Text("·").foregroundStyle(.secondary)
                 Image(systemName: permission.symbolName)
                     .foregroundStyle(permission == .fullAccess ? Color.orange : Color.secondary)
-                Text(permission.shortName).fixedSize()
+                Text(name).fontWeight(.medium)
                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(.secondary)
             }
             .lineLimit(1)
@@ -310,7 +308,7 @@ public struct ChatModelButton: View {
         .buttonStyle(.plain)
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(-1)
-        .help("Choose model, thinking effort and permissions")
+        .help("Permissions: \(permission.displayName). Choose model, thinking effort and permissions")
         .accessibilityLabel("Model: \(name), effort \(AgentModelOption.effortLabel(effort)), permissions: \(permission.displayName)")
     }
 }
