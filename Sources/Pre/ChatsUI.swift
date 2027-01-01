@@ -2667,7 +2667,7 @@ extension AgentModelStore {
 }
 
 /// The composer's model button ("Opus 5.5 · Ask"): opens the shared `ChatModelPopover` with the
-/// CLI's models and a thinking-effort slider. The choice applies from the next message on, also mid-chat.
+/// CLI's models, thinking-effort and permission tabs. The choice applies from the next message on, also mid-chat.
 private struct ChatModelPicker: View {
     @ObservedObject var window: WorkspaceWindowModel
     @ObservedObject var composer: ChatComposer

@@ -442,8 +442,7 @@ public struct ChatModelPopover: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if state.listHeight != $0 { state.listHeight = $0 } }
         }
         .contentMargins(.top, Self.topScrollMargin, for: .scrollContent)
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
+        .scrollEdgeEffectStyle(.hard, for: .vertical)
         .safeAreaBar(edge: .top, spacing: 0) {
             HStack {
                 Text(state.configuring ? "Model visibility" : "Choose a model")
@@ -467,29 +466,22 @@ public struct ChatModelPopover: View {
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if !state.configuring {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 14) {
                     if showEffort {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("Thinking effort").font(.headline)
-                                Spacer()
-                                Text(AgentModelOption.effortLabel(effort)).foregroundStyle(.paneSecondary)
-                            }
-                            HStack {
-                                Text("Default").font(.caption).frame(minWidth: 42, alignment: .leading)
-                                Slider(value: Binding(
-                                    get: { Double(stops.firstIndex(of: effort) ?? 0) },
-                                    set: { value in
-                                        let level = stops[min(stops.count - 1, max(0, Int(value.rounded())))]
-                                        onSelectEffort(level)
-                                    }), in: 0...Double(stops.count - 1), step: 1) {
-                                    Text("Thinking effort")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Thinking effort").font(.headline)
+                            Picker("Thinking effort", selection: Binding(get: { effort }, set: { onSelectEffort($0) })) {
+                                ForEach(stops, id: \.self) { level in
+                                    Text(Self.effortTabLabel(level))
+                                        .accessibilityLabel(AgentModelOption.effortLabel(level))
+                                        .tag(level)
                                 }
-                                .labelsHidden()
-                                Text(AgentModelOption.effortLabel(stops.last ?? nil)).font(.caption).frame(minWidth: 28, alignment: .trailing)
                             }
+                            .pickerStyle(.tabs)
+                            .buttonSizing(.flexible)
+                            .labelsHidden()
                         }
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height + 10 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height + 14 } action: { if state.effortHeight != $0 { state.effortHeight = $0 } }
                     }
                     ChatPermissionMenu(permission: session.permission, provider: session.provider,
                                        codexSandbox: codexSandbox, onSelect: onSelectPermission,
@@ -503,8 +495,17 @@ public struct ChatModelPopover: View {
                 .padding(.vertical, 12)
             }
         }
-        .frame(width: 344)
+        .frame(width: 392)
         .frame(minHeight: minPopoverHeight, maxHeight: Self.maxPopoverHeight)
+    }
+
+    /// Shortened where the full name would crowd the other tabs.
+    private static func effortTabLabel(_ level: String?) -> String {
+        switch level {
+        case "medium": "Med"
+        case "xhigh": "XHigh"
+        default: AgentModelOption.effortLabel(level)
+        }
     }
 
     private func modelButton(_ model: AgentModelOption, provider: ChatProvider) -> some View {
@@ -542,6 +543,7 @@ private struct ChatPermissionMenu: View {
 
     private final class Confirmation: ObservableObject {
         @Published var pending = false
+        @Published var showingInfo = false
     }
 
     @StateObject private var confirmation = Confirmation()
@@ -562,33 +564,72 @@ private struct ChatPermissionMenu: View {
                 }
             }
         } else {
-            HStack {
-                Text("Permissions").font(.headline)
-                Spacer()
-                Menu {
-                    ForEach(AgentPermissionLevel.allCases) { level in
-                        Toggle(isOn: Binding(get: { permission == level }, set: { selected in
-                            guard selected, level != permission else { return }
-                            if level == .fullAccess {
-                                confirmation.pending = true
-                            } else {
-                                onSelect(level)
-                            }
-                        })) {
-                            Text(level.displayName)
-                            Text(level.summary(on: provider, codexSandbox: codexSandbox))
-                        }
-                    }
-                    Divider()
-                    Button("Permission Settings…", action: onOpenSettings)
-                } label: {
-                    Label(permission.displayName, systemImage: permission.symbolName)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text("Permissions").font(.headline)
+                    Button("About Permissions", systemImage: "info.circle") { confirmation.showingInfo.toggle() }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.secondary)
+                        .help("What each permission level allows")
+                        .popover(isPresented: $confirmation.showingInfo) { info }
                 }
-                .fixedSize()
-                .accessibilityLabel("Permissions")
-                .accessibilityValue(permission.displayName)
+                Picker("Permissions", selection: Binding(get: { permission }, set: { level in
+                    guard level != permission else { return }
+                    if level == .fullAccess {
+                        confirmation.pending = true
+                    } else {
+                        onSelect(level)
+                    }
+                })) {
+                    ForEach(AgentPermissionLevel.allCases) { level in
+                        Text(Self.tabLabel(level))
+                            .accessibilityLabel(level.displayName)
+                            .tag(level)
+                    }
+                }
+                .pickerStyle(.tabs)
+                .buttonSizing(.flexible)
+                .labelsHidden()
             }
         }
+    }
+
+    /// Shortened where the full name would crowd the other tabs.
+    private static func tabLabel(_ level: AgentPermissionLevel) -> String {
+        switch level {
+        case .acceptEdits: "Edits"
+        case .fullAccess: "Full"
+        default: level.displayName
+        }
+    }
+
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(AgentPermissionLevel.allCases) { level in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: level.symbolName)
+                        .foregroundStyle(level == .fullAccess ? Color.orange : Color.secondary)
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(level.displayName).fontWeight(.medium)
+                        Text(level.summary(on: provider, codexSandbox: codexSandbox))
+                            .font(.caption)
+                            .foregroundStyle(.paneSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Divider()
+            Button("Permission Settings…") {
+                confirmation.showingInfo = false
+                onOpenSettings()
+            }
+        }
+        .frame(width: 280, alignment: .leading)
+        .padding(14)
+        .presentationCompactAdaptation(.popover)
     }
 }
 
