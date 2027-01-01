@@ -32,7 +32,7 @@ enum WorkspaceIcon {
                       "lightbulb", "puzzlepiece", "gamecontroller", "camera", "cart", "paperplane", main]
 }
 
-private enum StripMetrics {
+enum StripMetrics {
     #if os(iOS)
     static let height: CGFloat = 38
     static let collapsed: CGFloat = 56
@@ -68,38 +68,44 @@ private struct StripLayout {
     var x: [CGFloat] = []
     var widths: [CGFloat] = []
     var expandedText: [CGFloat] = []
+    /// Where the menu’s pill is, after the workspaces.
+    var moreX: CGFloat = 0
     var total: CGFloat = 0
     var scroll: CGFloat = 0
 
     init(names: [String], expansions: [CGFloat], width: CGFloat) {
         typealias M = StripMetrics
-        let others = CGFloat(names.count - 1) * (M.collapsed + M.gap)
+        let others = CGFloat(names.count) * (M.collapsed + M.gap)
         // The selected pill fills the strip, always leaving room for part of a neighbor.
-        let limit = max(names.count > 1 ? width - M.collapsed - M.gap : width, M.collapsed)
+        let limit = max(width - M.collapsed - M.gap, M.collapsed)
         let chrome = 2 * M.padding + M.iconWidth + M.spacing
         var center: CGFloat = 0, weight: CGFloat = 0
-        for (name, expansion) in zip(names, expansions) {
+        for (index, (name, expansion)) in zip(names, expansions).enumerated() {
             let full = min(max(M.textWidth(name) + chrome, width - others), limit)
             let pill = M.collapsed + (full - M.collapsed) * expansion
             x.append(total)
             widths.append(pill)
             expandedText.append(max(min(M.textWidth(name), full - chrome), 0))
-            center += (total + pill / 2) * expansion
+            // The menu can't be selected, so the last workspace brings it fully into view.
+            let trailing = index == names.count - 1 ? M.gap + M.collapsed : 0
+            center += (total + (pill + trailing) / 2) * expansion
             weight += expansion
             total += pill + M.gap
         }
-        total -= M.gap
+        moreX = total
+        total += M.collapsed
         if weight > 0 { scroll = min(max(center / weight - width / 2, 0), max(total - width, 0)) }
     }
 }
 
 /// The project's workspaces as in Mail's categories: the selected one shows its icon and name in its color,
-/// the others their icon. Tap one, or swipe across the strip.
-struct WorkspaceStrip<Model: CheckoutModel>: View {
+/// the others their icon. Tap one, or swipe across the strip. `more` is the last pill and moves with the rest.
+struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
     @ObservedObject var switcher: WorkspaceSwitcher
     let edit: (ProjectWorkspaces<Model>.Item) -> Void
     let delete: (ProjectWorkspaces<Model>.Item) -> Void
+    let more: More
 
     var body: some View {
         GeometryReader { geometry in
@@ -112,6 +118,7 @@ struct WorkspaceStrip<Model: CheckoutModel>: View {
                     pill(item, width: layout.widths[index], text: layout.expandedText[index])
                         .offset(x: layout.x[index] - layout.scroll + switcher.pull)
                 }
+                more.offset(x: layout.moreX - layout.scroll + switcher.pull)
             }
             .frame(width: width, height: StripMetrics.height, alignment: .leading)
             .mask { edges(leading: layout.scroll, trailing: layout.total - width - layout.scroll) }

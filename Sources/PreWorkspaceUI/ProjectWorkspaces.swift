@@ -369,10 +369,8 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if group.items.count > 1 {
-                HStack(spacing: 8) {
-                    WorkspaceStrip(group: group, switcher: group.switcher, edit: edit, delete: { if group.loadIfNeeded($0.id) { form.deleting = $0.id } })
-                    moreMenu
-                }
+                WorkspaceStrip(group: group, switcher: group.switcher, edit: edit,
+                               delete: { if group.loadIfNeeded($0.id) { form.deleting = $0.id } }, more: moreMenu)
             } else {
                 singleMenu
             }
@@ -403,22 +401,21 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
             commands
         } label: {
             Image(systemName: "ellipsis")
-                .fontWeight(.medium)
+                .font(.system(size: StripMetrics.icon, weight: .medium))
                 .foregroundStyle(.secondary)
-                #if os(iOS)
-                .frame(width: 38, height: 38)
-                #else
-                .frame(width: 28, height: 28)
-                #endif
-                .contentShape(Circle())
+                .frame(width: StripMetrics.collapsed, height: StripMetrics.height)
+                .contentShape(Capsule())
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         // Outside the label, which draws in the sidebar’s vibrancy.
-        .background(.fill.tertiary, in: Circle())
+        .background(.fill.tertiary, in: Capsule())
+        #if os(iOS)
+        .contentShape(.hoverEffect, Capsule())
+        .hoverEffect(.highlight)
+        #endif
         .help("Workspaces")
         .accessibilityLabel("Workspaces Menu")
-        .disabled(group.working)
     }
 
     private var singleMenu: some View {
