@@ -170,8 +170,6 @@ import SwiftUI
 
     func branch(_ id: UUID) -> String? { models[id]?.git?.checkedOutBranch }
 
-    func id(of model: Model) -> UUID? { models.first { $0.value === model }?.key }
-
     /// The branch too, when the name doesn’t already say it.
     func title(_ item: Item) -> String {
         let branch = branch(item.id)
@@ -189,14 +187,6 @@ import SwiftUI
     }
 
     func isUnread(_ id: UUID) -> Bool { models[id]?.checkoutEntries.contains(where: \.isUnread) ?? false }
-
-    /// Which side of its place `model`’s content is on while switching: 1 is fully to the trailing side.
-    func slide(of model: Model) -> CGFloat {
-        guard let id = id(of: model), let index = items.firstIndex(where: { $0.id == id }) else { return 0 }
-        return items.enumerated().reduce(0) { sum, other in
-            other.offset == index ? sum : sum + switcher.expansion(other.element.id) * (index > other.offset ? 1 : -1)
-        }
-    }
 
     func draft(editing item: Item?) -> WorkspaceDraft {
         if let item { return WorkspaceDraft(id: item.id, name: item.name, symbol: symbol(item), color: color(item)) }

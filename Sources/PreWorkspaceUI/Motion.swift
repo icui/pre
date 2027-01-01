@@ -19,6 +19,9 @@ public enum Motion {
     /// No bounce anywhere: nothing overshoots its target.
     public static var spring: Animation { .spring(duration: duration, bounce: 0) }
 
+    /// Switching workspaces: the strip's pills, and the content changing in place below it.
+    public static var workspaceDuration: Double { 0.32 * scale }
+
     public static let paneInsertionScale: CGFloat = 0.94
     public static let inPlacePopupScale: CGFloat = 0.96
 

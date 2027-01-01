@@ -37,6 +37,8 @@ A focused SwiftTerm view can also trigger a responder lookup cycle when reattach
 
 ## Workspace strip
 
-- A workspace switch replaces the Mac window's views (`.id` on the active model), which cuts off SwiftUI animations. `WorkspaceSwitcher`, owned by `ProjectWorkspaces`, steps its own springs from a display link, so new views continue the motion. On iPad only the sidebar rows and the main area are replaced; put new per-workspace window views in `RootView` behind `.id(ObjectIdentifier(model))` if they hold state.
+- A workspace switch replaces the Mac window's views (`.id` on the active model), which cuts off SwiftUI animations. `WorkspaceSwitcher`, owned by `ProjectWorkspaces`, steps its own springs from a display link, so new views continue the motion. On iPad only the main area is replaced; put new per-workspace window views in `RootView` behind `.id(ObjectIdentifier(model))` if they hold state.
+- Sidebar rows change in place. On iPad one `List` serves every workspace (no `.id`), and `SidebarListHost` adds a `CATransition` fade to its collection view in the update that changes the workspace. SwiftUI's own row animations (`.animation(value:)`, a transaction) ran on some launches and not others. Core Animation stores any transition under `kCATransition`, whatever key you pass. On the Mac the list is rebuilt, so only `arrivingSidebarRows` fade in.
+- Keeping hidden workspaces' views alive didn't remove the pause of a switch: it became several shorter ones during the swipe, much of it UIKit's focus search over the hidden views.
 - A display link sends no frames while the screen is locked or asleep. Anything that starts invisible and fades in needs a fallback that jumps to the end.
 - In the iPad sidebar, colors in a `safeAreaBar` are added to the background and look washed out. `.environment(\.backgroundMaterial, nil)` stops that; a `Menu`'s label ignores it, so draw its background outside the menu.

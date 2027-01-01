@@ -43,6 +43,7 @@ struct SmartEntrySidebar: View {
                     ForEach(visiblePersistent) { entry in
                         let isEdge = entry.id == lastPersistentID
                         persistentRow(entry, selectedID: selectedID)
+                            .workspaceFade(window.arrivingSidebarRows.contains(entry.id) ? window.workspaces : nil)
                             .onGeometryChange(for: CGFloat?.self) {
                                 isEdge ? $0.frame(in: .global).maxY : nil
                             } action: { y in
@@ -58,6 +59,7 @@ struct SmartEntrySidebar: View {
                         let isEdge = entry.id == firstRecentID
                         SidebarEntryRow(entry: entry, isSelected: selectedID == entry.id,
                                         swipe: swipe, rowSwipe: swipe.rowState(for: entry.id))
+                            .workspaceFade(window.arrivingSidebarRows.contains(entry.id) ? window.workspaces : nil)
                             .onGeometryChange(for: CGFloat?.self) {
                                 isEdge ? $0.frame(in: .global).minY : nil
                             } action: { y in

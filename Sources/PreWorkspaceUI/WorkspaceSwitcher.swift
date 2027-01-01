@@ -64,7 +64,7 @@ import AppKit
     }
 
     var pull: CGFloat { state.pull.value }
-    /// The main area fades in once after a switch; a swipe that hasn't switched yet leaves it alone.
+    /// New content fades in once after a switch; a swipe that hasn't switched yet moves only the strip.
     var reveal: CGFloat { state.reveal.value }
 
     func select(_ id: UUID, animated: Bool) {
@@ -178,7 +178,7 @@ import AppKit
         // instead of skipping part of it.
         let elapsed = min(max(link.timestamp - (lastFrame ?? link.timestamp), 1.0 / 240), 1.0 / 30)
         lastFrame = link.timestamp
-        let dt = CGFloat(elapsed), omega = CGFloat(2 * Double.pi / (0.32 * Motion.scale))
+        let dt = CGFloat(elapsed), omega = CGFloat(2 * Double.pi / Motion.workspaceDuration)
         var next = state
         for key in next.pills.keys { next.pills[key]?.step(dt, omega: omega) }
         if next.drag == nil { next.pull.step(dt, omega: omega) }
@@ -205,27 +205,15 @@ import AppKit
     }
 }
 
-/// How a workspace's own content moves while switching.
-private struct WorkspaceMotion<Model: CheckoutModel>: ViewModifier {
+/// Fades in a workspace's own content, in place, after a switch.
+private struct WorkspaceFade: ViewModifier {
     @ObservedObject var switcher: WorkspaceSwitcher
-    let group: ProjectWorkspaces<Model>
-    let model: Model
-    let slides: Bool
 
-    func body(content: Content) -> some View {
-        let shown = slides ? group.id(of: model).map(switcher.expansion) ?? 1 : switcher.reveal
-        content
-            .opacity(shown)
-            .offset(x: slides && !WorkspaceSwitcher.reducesMotion ? group.slide(of: model) * 56 : 0)
-    }
+    func body(content: Content) -> some View { content.opacity(switcher.reveal) }
 }
 
 public extension View {
-    /// The sidebar's rows slide and fade with the strip. The main area (`slides: false`) only fades in.
-    @ViewBuilder func workspaceMotion<Model: CheckoutModel>(_ group: ProjectWorkspaces<Model>?, _ model: Model,
-                                                            slides: Bool) -> some View {
-        if let group {
-            modifier(WorkspaceMotion(switcher: group.switcher, group: group, model: model, slides: slides))
-        } else { self }
+    @ViewBuilder func workspaceFade<Model: CheckoutModel>(_ group: ProjectWorkspaces<Model>?) -> some View {
+        if let group { modifier(WorkspaceFade(switcher: group.switcher)) } else { self }
     }
 }

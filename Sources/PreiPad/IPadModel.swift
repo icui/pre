@@ -2104,6 +2104,8 @@ extension IPadModel: CheckoutModel {
     func adoptWindow(from previous: IPadModel) {
         columnVisibility = previous.columnVisibility
         cards.window.isFullScreen = previous.cards.window.isFullScreen
+        // The sidebar's list outlives the switch, so it doesn't release this itself.
+        previous.holdSidebarOrder(false)
     }
 }
 #endif
