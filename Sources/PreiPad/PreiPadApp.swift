@@ -244,11 +244,18 @@ struct IPadCommands: Commands {
             button(.save)
             button(.close)
         }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            button(.clearTerminal)
+            button(.clearTerminalScrollback)
+        }
         CommandGroup(after: .sidebar) {
             Divider()
             button(.home)
             button(.newChat)
+            button(.newTerminal)
             button(.newTerminalWithOptions)
+            button(.showTerminal)
             button(.nextUnread)
             button(.unifiedInput)
             button(.findInFiles)

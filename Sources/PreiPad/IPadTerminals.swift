@@ -112,6 +112,7 @@ final class IPadTerminalView: TerminalView {
     private var lastPoint: CGPoint?
     var pathLinkAtLastPoint: HostPathLink? { lastPoint.flatMap { pathLink(at: $0) } }
     private var touchAccessory: UIView?
+    private var wantsFocus = false
     private var keyboardObservers: Set<AnyCancellable> = []
 
     // Keep the iPadOS input assistant / shortcut bar off alongside SwiftTerm's own
@@ -178,6 +179,22 @@ final class IPadTerminalView: TerminalView {
         }
         inputAccessoryView = wanted
         if isFirstResponder { reloadInputViews() }
+    }
+
+    /// Takes the keyboard now, or once a pane or popup shows the view.
+    func focusWhenShown() {
+        wantsFocus = true
+        DispatchQueue.main.async { self.takeWantedFocus() }
+    }
+
+    private func takeWantedFocus() {
+        guard wantsFocus, window != nil, becomeFirstResponder() else { return }
+        wantsFocus = false
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if wantsFocus, window != nil { DispatchQueue.main.async { self.takeWantedFocus() } }
     }
 
     private func applyAppearance() {
@@ -391,7 +408,8 @@ extension IPadModel {
 
     // MARK: Opening
 
-    func showTerminalOptions() {
+    /// `asPopup` is the placement asked for before a host had to be chosen; nil uses the default.
+    func showTerminalOptions(asPopup: Bool? = nil) {
         guard let root = workspace?.root, let hosts else { return }
         terminalOptions = TerminalOptionsModel(
             hosts: hosts, hostID: runHost?.id, branch: git?.checkedOutBranch, runsLocally: false,
@@ -408,8 +426,8 @@ extension IPadModel {
                 terminalOptions = nil
                 switch choice {
                 case .local: break
-                case .newOnHost(let host, let branch): newHostTerminal(on: host, branch: branch)
-                case .attach(let record, let connection): openHostTerminal(record, over: connection)
+                case .newOnHost(let host, let branch): newHostTerminal(on: host, branch: branch, asPopup: asPopup)
+                case .attach(let record, let connection): openHostTerminal(record, over: connection, asPopup: asPopup)
                 }
             })
     }
@@ -440,6 +458,41 @@ extension IPadModel {
             return
         }
         newHostTerminal(on: host, directory: record.branch == nil ? remotePath : nil, branch: record.branch)
+    }
+
+    /// The terminal in the focused pane or popup, unless it's only a transcript or couldn't be opened.
+    var focusedTerminalID: SmartEntry.ID? {
+        area.activeEntry.flatMap { terminals.session($0) }.flatMap { $0.starting?.failure == nil ? $0.id : nil }
+    }
+
+    /// From a terminal popup the new shell takes its place, as on the Mac.
+    func newTerminal(asPopup: Bool? = nil) {
+        if asPopup == nil, area.popup != nil, let host = runHost { newHostTerminal(on: host) }
+        else { open(.terminalLauncher, asPopup: asPopup) }
+    }
+
+    /// ⌘J, as on the Mac: in a terminal, goes back to where it was shown from; otherwise shows
+    /// the last-used terminal, or opens one.
+    func showTerminal(asPopup: Bool? = nil) {
+        if let focused = focusedTerminalID {
+            guard let back = showTerminalReturn, back.entry != focused, let entry = entry(id: back.entry) else { return }
+            showTerminalReturn = nil
+            if area.popups.contains(where: { $0.entry == back.entry }) { openFromView(entry) } else { open(entry) }
+            DispatchQueue.main.async {
+                if let view = back.responder, view.window != nil { view.becomeFirstResponder() }
+            }
+            return
+        }
+        let from = area.activeEntry.map { ($0, cards.window.canvas?.window?.preFirstResponder) }
+        // One that couldn't be opened only when there's no other.
+        let active = terminals.active, usable = active.filter { $0.starting?.failure == nil }
+        if let target = usable.first(where: { $0.id == lastTerminalID }) ?? usable.last ?? active.last {
+            if let asPopup { open(target.entry, asPopup: asPopup) } else { openFromView(target.entry, replacingSameKind: true) }
+            hostTerminal(target.id)?.view.focusWhenShown()
+        } else {
+            newTerminal(asPopup: asPopup)
+        }
+        showTerminalReturn = from
     }
 
     func clearTerminalScreen(_ id: SmartEntry.ID) {
@@ -519,13 +572,13 @@ extension IPadModel {
     }
 
     /// Comes back to a shell already running on a host.
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection) {
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection, asPopup: Bool? = nil) {
         guard let hosts else { return connection.close() }
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
         connect(session, to: hosts.terminal(record, initial: connection))
-        if area.isLaunchingPopup { openFromView(session.entry) }
-        else { open(session.entry) }
+        if asPopup == nil, area.isLaunchingPopup { openFromView(session.entry) }
+        else { open(session.entry, asPopup: asPopup) }
     }
 
     // MARK: Closing

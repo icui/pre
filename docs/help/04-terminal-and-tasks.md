@@ -12,6 +12,8 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
 
+On iPad with a hardware keyboard, the same shortcuts work. The commands are in the **View** menu, and **Clear Screen** and **Clear Scrollback** (`⌥⌘K`) are in **Edit**. New terminals open on the project’s host.
+
 In a terminal popup, **New Terminal** opens the shell in the same popup. Any previous shell stays available in the sidebar.
 
 When a local shell moves out of the workspace folder, the pane header shows its current path after the title (relative inside the workspace, or `~`-abbreviated outside it). Hover over the title for the full path, ⌘-click the title for the folder hierarchy menu, or right-click the header for **Open Folder**, **Open Enclosing Folder**, **Enclosing Folders**, **Reveal in Finder**, and **Copy Path**.

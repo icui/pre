@@ -346,6 +346,46 @@ enum PresentationProbe {
         let text = String(decoding: terminal.getTerminal().getBufferAsData(), as: UTF8.self)
         check("focused terminal, 30 pinches", focused && attached == 1 && pinched && !resized && size() == resting && terminal.window != nil && text.contains("line 0") && text.contains("line 299"),
               "focused=\(focused) attached=\(attached) resized while scaling=\(resized) size=\(size()) moves=\(model.cards.state.moves.count) frames=\(frames) late=\(late) worst=\(worst) ms")
+        func key(_ command: EditorCommand) -> String? { model.commands.menuBinding(command)?.key }
+        // What UIKit would match a key press against, from the terminal up.
+        func answers(_ input: String, _ flags: UIKeyModifierFlags) -> Bool {
+            sequence(first: terminal as UIResponder, next: \.next).contains {
+                $0.keyCommands?.contains { $0.input == input && $0.modifierFlags == flags } == true
+            }
+        }
+        check("terminal shortcuts", key(.clearTerminal) == "cmd+k" && key(.clearTerminalScrollback) == "cmd+opt+k"
+              && key(.newTerminal) == "cmd+n" && key(.showTerminal) == "cmd+j" && key(.newChat) == nil && answers("`", .control),
+              "clear=\(key(.clearTerminal) ?? "-") new=\(key(.newTerminal) ?? "-") show=\(key(.showTerminal) ?? "-") chat=\(key(.newChat) ?? "-") ctrl+`=\(answers("`", .control))")
+        model.perform(.clearTerminal)
+        await wait(200)
+        check("Clear Screen", !String(decoding: terminal.getTerminal().getBufferAsData(), as: UTF8.self).contains("line"))
+        model.closePopup()
+        await wait(600)
+        model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false), asPopup: false)
+        await wait(600)
+        let before = model.area.activeEntry
+        let chatKey = key(.newChat)
+        model.perform(.showTerminal)
+        await wait(800)
+        let shown = model.focusedTerminalID == session.id, typing = terminal.isFirstResponder
+        model.perform(.showTerminal)
+        await wait(800)
+        check("Show Terminal and back", before != session.id && shown && typing && model.area.activeEntry == before && chatKey == "cmd+k",
+              "before=\(before ?? "-") shown=\(shown) typing=\(typing) after=\(model.area.activeEntry ?? "-") chat=\(chatKey ?? "-")")
+        // One whose host can't be reached, opened last, doesn't stand in for the working one.
+        let failed = model.terminals.add(startingOn: UUID(), hostName: "unreachable", directory: nil, workingDirectory: root)
+        model.open(failed.entry, asPopup: false)
+        model.terminals.setFailure("unreachable", for: failed.id)
+        await wait(600)
+        let failedKeys = key(.clearTerminal) == nil && key(.newChat) == "cmd+k"
+        model.open(model.entry(for: root.appending(path: "README.md"), isDirectory: false), asPopup: false)
+        await wait(600)
+        model.perform(.showTerminal)
+        await wait(800)
+        check("Show Terminal skips a failed one", failedKeys && model.focusedTerminalID == session.id,
+              "failedKeys=\(failedKeys) after=\(model.area.activeEntry ?? "-")")
+        model.terminals.remove(failed.id)
+        model.removeFromLayout(failed.id)
         model.forgetHostTerminal(session.id)
         await wait(400)
         check("terminal removed", views(IPadTerminalView.self, in: window).isEmpty && model.cards.overlay?.subviews.isEmpty == true)

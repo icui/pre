@@ -592,8 +592,8 @@ private final class FrameDelay: NSObject {
     }
 }
 
-private extension UIView {
-    func middle(in view: UIView) -> CGPoint { convert(CGPoint(x: bounds.midX, y: bounds.midY), to: view) }
+extension UIView {
+    fileprivate func middle(in view: UIView) -> CGPoint { convert(CGPoint(x: bounds.midX, y: bounds.midY), to: view) }
 
     var preFirstResponder: UIView? {
         if isFirstResponder { return self }

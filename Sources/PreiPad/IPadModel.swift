@@ -76,6 +76,7 @@ final class IPadModel: ObservableObject {
                 historyViewState.reset()
             }
             if oldValue.shownEntries != area.shownEntries { noteChatActivity() }
+            if let id = focusedTerminalID, terminals.session(id)?.starting == nil { lastTerminalID = id }
         }
     }
     weak var workspaces: ProjectWorkspaces<IPadModel>?
@@ -237,6 +238,9 @@ final class IPadModel: ObservableObject {
     /// Made when first shown.
     var hostTerminals: [SmartEntry.ID: IPadTerminal] = [:]
     var suspendedTerminals: [SmartEntry.ID] = []
+    var lastTerminalID: SmartEntry.ID?
+    /// Where Show Terminal was used from, to go back to when it's used again.
+    var showTerminalReturn: (entry: SmartEntry.ID, responder: UIView?)?
 
     // MARK: Run location
 
@@ -558,7 +562,9 @@ final class IPadModel: ObservableObject {
     var commands: CommandRegistry {
         if isRecordingShortcut { return CommandRegistry(commands: []) }
         let kind = area.activeEntry.flatMap(entry(id:))?.kind
-        return commandRegistry.with(context: KeyContext(focus: KeyContext.focusScope(for: kind), pane: KeyContext.paneScope(for: kind)))
+        // A closed terminal's transcript, or one that couldn't be opened, has no screen to clear, so its keys stay global.
+        let focus = kind == .terminal && focusedTerminalID == nil ? nil : KeyContext.focusScope(for: kind)
+        return commandRegistry.with(context: KeyContext(focus: focus, pane: KeyContext.paneScope(for: kind)))
     }
 
     /// What the menu bar shows now, to notice when it changes.
@@ -1121,7 +1127,7 @@ final class IPadModel: ObservableObject {
               asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
         if workspaces?.route(entry.id) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
-            guard let host = runHost else { showTerminalOptions(); return }
+            guard let host = runHost else { showTerminalOptions(asPopup: asPopup); return }
             let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
             newHostTerminal(on: host, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
@@ -1236,7 +1242,7 @@ final class IPadModel: ObservableObject {
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         if workspaces?.route(entry.id, perform: { owner, item in owner.showPopup(item) }) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
-            guard let host = runHost else { showTerminalOptions(); return }
+            guard let host = runHost else { showTerminalOptions(asPopup: true); return }
             newHostTerminal(on: host, asPopup: true, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
@@ -1618,7 +1624,8 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
+        .resetSplitSizes, .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .clearTerminal, .clearTerminalScrollback,
+        .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
 
     /// The commands that can have a shortcut here, and where one can apply.
@@ -1641,7 +1648,8 @@ final class IPadModel: ObservableObject {
         case .expandPopup: return area.popup != nil && !area.isLaunchingPopup
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newChat, .newTerminalWithOptions, .findInFiles, .showHistory: return workspace != nil
+        case .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory: return workspace != nil
+        case .clearTerminal, .clearTerminalScrollback: return focusedTerminalID != nil
         case .nextUnread: return nextUnreadEntry != nil
         default: return plan.commandContext.allows(command)
         }
@@ -1674,7 +1682,11 @@ final class IPadModel: ObservableObject {
         case .unifiedInput: commandPalette.open()
         case .newChat:
             if let asPopup { open(addChat().entry, asPopup: asPopup) } else { newChat() }
+        case .newTerminal: newTerminal(asPopup: asPopup)
         case .newTerminalWithOptions: showTerminalOptions()
+        case .showTerminal: showTerminal(asPopup: asPopup)
+        case .clearTerminal: if let id = focusedTerminalID { clearTerminalScreen(id) }
+        case .clearTerminalScrollback: if let id = focusedTerminalID { clearTerminalScrollback(id) }
         case .findInFiles: open(.find(), asPopup: asPopup)
         case .showHistory: showHistory(asPopup: asPopup)
         case .settings: open(.settings(), asPopup: asPopup)
