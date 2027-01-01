@@ -214,8 +214,8 @@ struct WorkspaceSearchTests {
         #expect(unrespected.files.map(\.relativePath) == ["debug.log", "ignored_dir/secret.swift", "tracked.swift", "untracked.swift"])
     }
 
-    @Test("Modified-in-Git scope works when the workspace is a subfolder of the repo")
-    func gitScopeInRepoSubfolder() async throws {
+    @Test("Changed Files Only works when the workspace is a subfolder of the repo")
+    func changedFilesInRepoSubfolder() async throws {
         let repo = try makeTempDir("git-sub")
         defer { try? FileManager.default.removeItem(at: repo) }
         func git(_ args: [String]) async {
@@ -231,44 +231,44 @@ struct WorkspaceSearchTests {
         try write("needle c changed\n", to: repo.appending(path: "other/c.swift"))
 
         let res = await collect(
-            query: SearchQuery(pattern: "needle", gitScope: .modified),
+            query: SearchQuery(pattern: "needle", changedFilesOnly: true),
             roots: [SearchRoot(url: repo.appending(path: "app", directoryHint: .isDirectory), isMainFolder: true)]
         )
         #expect(res.files.map(\.relativePath) == ["a.swift"])
     }
 
-    @Test("Git filters skip a non-Git root instead of returning all its files")
-    func gitScopeSkipsNonGitRoot() async throws {
+    @Test("Changed Files Only skips a non-Git root instead of returning all its files")
+    func changedFilesSkipsNonGitRoot() async throws {
         let dir = try makeTempDir("plain")
         defer { try? FileManager.default.removeItem(at: dir) }
         try write("needle\n", to: dir.appending(path: "a.swift"))
 
-        for scope in [SearchGitScope.modified, .recent] {
-            let res = await collect(
-                query: SearchQuery(pattern: "needle", gitScope: scope),
-                roots: [SearchRoot(url: dir, isMainFolder: true)]
-            )
-            #expect(res.files.isEmpty)
-        }
+        let res = await collect(
+            query: SearchQuery(pattern: "needle", changedFilesOnly: true),
+            roots: [SearchRoot(url: dir, isMainFolder: true)]
+        )
+        #expect(res.files.isEmpty)
     }
 
-    @Test("Recently Changed includes committed files with non-ASCII names")
-    func recentScopeNonASCIIName() async throws {
-        let repo = try makeTempDir("git-recent")
-        defer { try? FileManager.default.removeItem(at: repo) }
-        func git(_ args: [String]) async {
-            _ = await ProcessRunner.shared.run(ProcessRequest(executable: "/usr/bin/git", arguments: args, workingDirectory: repo))
-        }
-        await git(["init", "-q"])
-        try write("needle\n", to: repo.appending(path: "Résumé.swift"))
-        await git(["add", "."])
-        await git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
+    @Test("Changed Files Only uses given paths where there is no git to run")
+    func changedFilesFromGivenPaths() async throws {
+        let dir = try makeTempDir("given")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try write("needle\n", to: dir.appending(path: "a.swift"))
+        try write("needle\n", to: dir.appending(path: "new/b.swift"))
 
-        let res = await collect(
-            query: SearchQuery(pattern: "needle", gitScope: .recent),
-            roots: [SearchRoot(url: repo, isMainFolder: true)]
-        )
-        #expect(res.files.map(\.relativePath) == ["Résumé.swift"])
+        func paths(_ changedFilesOnly: Bool) async -> [String] {
+            var found: [String] = []
+            for await event in WorkspaceSearchEngine.search(
+                query: SearchQuery(pattern: "needle", changedFilesOnly: changedFilesOnly),
+                roots: [SearchRoot(url: dir, isMainFolder: true)], gitExecutable: nil, changedPaths: ["new/b.swift"]
+            ) {
+                if case .fileMatched(let file) = event { found.append(file.relativePath) }
+            }
+            return found.sorted()
+        }
+        #expect(await paths(true) == ["new/b.swift"])
+        #expect(await paths(false) == ["a.swift", "new/b.swift"])
     }
 
     @Test("Filtered walk in non-Git folder honors .gitignore and negation")

@@ -1017,6 +1017,7 @@ private struct PaneHeader: View {
     /// `showsPlace` names a chat's place beside its icon.
     @ViewBuilder private func status(showsPlace: Bool) -> some View {
         if let entry, let terminal = model.hostTerminal(entry.id) { HostTerminalStatus(terminal.remote) }
+        if let entry, entry.kind == .find { FindStatusLabel(state: model.findInFiles) }
         if let entry, let session = model.chats.session(entry.id) {
             ForEach(model.settings.paneHeaderControls(for: .chat), id: \.self) { item in
                 switch item {
@@ -1116,6 +1117,8 @@ private struct PaneHeader: View {
             } newFolder: {
                 model.begin(.folder, at: url)
             }
+        } else if let entry, entry.kind == .find {
+            ProjectFindHeaderControls(state: model.findInFiles)
         } else if let entry, entry.kind == .build {
             let task = model.configuredTask(for: entry.id)
             // Without a host, the pane itself asks for one.
@@ -1525,7 +1528,7 @@ private struct EntryContent: View {
                     FileContent(url: url, pane: pane).id(url)
                 }
             case .find:
-                ProjectFind()
+                ProjectFind(state: model.findInFiles)
             case .changes:
                 IPadChangesView()
             case .diff, .commit:

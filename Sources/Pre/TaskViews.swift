@@ -507,7 +507,7 @@ struct ProblemsView: View {
 }
 
 private struct ProblemRow: View {
-    @StateObject private var hover = ResultRowHoverState()
+    @StateObject private var hover = HoverState()
     let problem: TaskProblem
     let open: () -> Void
 

@@ -3,192 +3,112 @@ import EditorCore
 import PreWorkspaceUI
 import SwiftUI
 
-struct ProjectFind: View {
-    @EnvironmentObject private var model: IPadModel
-    @State private var results: [SearchFileResult] = []
-    @State private var displayed: Request?
-    @State private var selected: String?
-    @State private var status = ""
-    @State private var include = ""
-    @State private var exclude = ""
-
-    private struct Request: Equatable {
-        let query: SearchQuery
-        let root: URL?
-        let revision: Int
+extension IPadModel: FindInFilesHost {
+    var searchRoots: [SearchRoot] {
+        workspace.map { [SearchRoot(url: $0.root, isMainFolder: true)] } ?? []
     }
 
-    private var request: Request {
-        Request(query: model.query, root: model.workspace?.root, revision: model.revision)
-    }
+    var dirtyBufferTexts: [URL: String] { buffers.filter { $0.value.isEdited }.mapValues(\.text) }
+    var isFindInFilesShown: Bool { area.shownEntries.contains(SmartEntry.findID) }
+    var canFilterChangedFiles: Bool { git != nil }
 
-    private func navigate(backwards: Bool) {
-        guard let target = SearchTarget.adjacent(in: results, current: selected, backwards: backwards) else { return }
-        reveal(target)
-    }
-
-    private func reveal(_ target: SearchTarget, placement: LinkPlacement = .automatic) {
-        let url = target.file.fileURL
-        let entry = model.entry(for: url, isDirectory: false)
-        selected = target.id
-        model.previews.remove(url)
-        model.searchTarget = (url, target.match, false)
-        model.openLink(entry, placement: placement)
-    }
-
-    private func preview(_ match: SearchMatch) -> Text {
-        let text = match.previewText
-        let range = NSRange(location: match.previewMatchStart, length: match.previewMatchLength)
-        var snippet = AttributedString(text)
-        if let indices = Range(range, in: text), let highlight = Range(indices, in: snippet) {
-            snippet[highlight].backgroundColor = .yellow.opacity(0.35)
+    /// iPadOS can't run `git`, so changed files come from the embedded Git status, once any refresh
+    /// of it has finished.
+    func findInFilesTools(changedFilesOnly: Bool) async -> FindInFilesTools {
+        guard changedFilesOnly else { return FindInFilesTools() }
+        while let refresh = gitRefresh {
+            await refresh.value
+            if gitRefresh == refresh { break }
         }
-        return Text(snippet)
+        return FindInFilesTools(changedPaths: Set(git?.status.changes.map(\.path) ?? []))
     }
+
+    func openSearchMatch(_ file: SearchFileResult, match: SearchMatch, placement: LinkPlacement = .automatic) {
+        let url = file.fileURL
+        findInFiles.selectedMatchID = findInFiles.matchRowID(file: file, match: match)
+        previews.remove(url)
+        searchTarget = (url, match, false)
+        openLink(entry(for: url, isDirectory: false), placement: placement, from: SmartEntry.findID)
+    }
+
+    /// Opens the match after or before the selected one.
+    func stepSearchMatch(backwards: Bool) {
+        if backwards { findInFiles.selectPreviousMatch() } else { findInFiles.selectNextMatch() }
+        guard let target = findInFiles.selectedTarget() else { return }
+        openSearchMatch(target.file, match: target.match)
+    }
+}
+
+/// Previous, Next and Refresh in the Find header.
+struct ProjectFindHeaderControls: View {
+    @EnvironmentObject private var model: IPadModel
+    @ObservedObject var state: FindInFilesState
 
     var body: some View {
-        VStack {
-            HStack {
-                TextField("Find in Files", text: $model.query.pattern)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .paneInputSurface()
-                Menu("Options", systemImage: "slider.horizontal.3") {
-                    Toggle("Match Case", isOn: $model.query.isCaseSensitive)
-                    Toggle("Whole Words", isOn: $model.query.isWholeWord)
-                    Toggle("Regular Expression", isOn: $model.query.isRegex)
-                    Toggle("Symbols Only", isOn: $model.query.symbolsOnly)
-                    Toggle("Respect .gitignore", isOn: $model.query.respectGitignore)
-                    Picker("Scope", selection: $model.query.contentScope) {
-                        ForEach(SearchContentScope.allCases, id: \.self) { Text($0.displayName).tag($0) }
-                    }
-                }.labelStyle(.iconOnly)
-            }
-            DisclosureGroup("File Filters") {
-                TextField("Include, e.g. *.swift", text: $include)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .paneInputSurface()
-                    .onChange(of: include) { model.query.includeGlobs = SearchQuery.parseGlobs(include) }
-                TextField("Exclude, e.g. Tests/**", text: $exclude)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
-                    .paneInputSurface()
-                    .onChange(of: exclude) { model.query.excludeGlobs = SearchQuery.parseGlobs(exclude) }
-            }
-            HStack {
-                Text(status).font(.caption).foregroundStyle(.paneSecondary)
-                Spacer()
-                Button("Previous Match", systemImage: "chevron.up") { navigate(backwards: true) }
-                Button("Next Match", systemImage: "chevron.down") { navigate(backwards: false) }
-            }
-            .labelStyle(.iconOnly)
-            .disabled(results.isEmpty)
-            List(results) { file in
-                Section {
-                    ForEach(file.matches) { match in
-                        let target = SearchTarget(file: file, match: match)
-                        Button {
-                            reveal(target)
-                        } label: {
-                            HStack {
-                                Text(String(match.line)).foregroundStyle(.paneSecondary)
-                                preview(match).lineLimit(2)
-                            }.font(.system(.callout, design: .monospaced))
-                        }
-                        .foregroundStyle(.primary)
-                        .compactContextMenu(wholeRow: true) {
-                            ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") { reveal(target, placement: .automatic) }
-                            ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") { reveal(target, placement: .pane) }
-                            ContextMenuItem.divider
-                            ContextMenuItem.openInSplit { edge in reveal(target, placement: .split(edge)) }
-                            ContextMenuItem.divider
-                            ContextMenuItem.button(
-                                EditorCommand.openContainingFolder.descriptor.title,
-                                systemImage: "folder",
-                                disabled: !model.canOpenContainingFolder(file.fileURL)
-                            ) {
-                                model.openContainingFolder(file.fileURL)
-                            }
-                        }
-                        .listRowBackground(Color.clear)
-                    }
-                } header: {
-                    Text(file.relativePath)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .compactContextMenu(highlight: .rounded) {
-                            if let first = file.matches.first {
-                                let target = SearchTarget(file: file, match: first)
-                                ContextMenuItem.button("Open First Match", systemImage: "arrow.up.forward.square") {
-                                    reveal(target, placement: .automatic)
-                                }
-                                ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
-                                    reveal(target, placement: .pane)
-                                }
-                                ContextMenuItem.button("Open in Background", systemImage: "sidebar.leading") {
-                                    model.openInBackground([model.entry(for: file.fileURL, isDirectory: false)])
-                                }
-                                ContextMenuItem.divider
-                                ContextMenuItem.openInSplit(edges: [.right, .bottom]) { edge in
-                                    reveal(target, placement: .split(edge))
-                                }
-                                ContextMenuItem.divider
-                            }
-                            ContextMenuItem.button(
-                                EditorCommand.openContainingFolder.descriptor.title,
-                                systemImage: "folder",
-                                disabled: !model.canOpenContainingFolder(file.fileURL)
-                            ) {
-                                model.openContainingFolder(file.fileURL)
-                            }
-                        }
-                }
-                .listRowBackground(Color.clear)
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
+        Group {
+            PaneHeaderButton("Previous Match", systemImage: "chevron.up") { model.stepSearchMatch(backwards: true) }
+            PaneHeaderButton("Next Match", systemImage: "chevron.down") { model.stepSearchMatch(backwards: false) }
         }
-        .padding()
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
-        .onAppear {
-            include = model.query.includeGlobs.joined(separator: ", ")
-            exclude = model.query.excludeGlobs.joined(separator: ", ")
-        }
-        .task(id: request) { [request] in
-            let refreshing = displayed?.root == request.root && displayed?.query == request.query
-            if !refreshing {
-                selected = nil
-                results = []
-                status = ""
-            }
-            displayed = request
-            guard let root = request.root, !request.query.pattern.isEmpty else { return }
-            status = "Searching…"
-            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
-            let drafts = model.buffers.filter { $0.value.isEdited }.mapValues(\.text)
-            let stream = WorkspaceSearchEngine.search(query: request.query,
-                roots: [SearchRoot(url: root, isMainFolder: true)], openFileOverrides: drafts, gitExecutable: nil)
-            var pending: [SearchFileResult] = []
-            for await event in stream {
-                guard !Task.isCancelled, request == self.request else { return }
-                switch event {
-                case .fileMatched(let file):
-                    if refreshing { pending.append(file) }
-                    else { results.append(file) }
-                case .progress(let count): status = "Searched \(count) files…"
-                case .finished(let summary):
-                    if refreshing {
-                        (results, selected) = SearchTarget.refreshed(pending, replacing: results, selected: selected)
+        .disabled(state.results.isEmpty)
+        FindRefreshButton(state: state, host: model)
+    }
+}
+
+/// Find in Files on iPad: the shared view with touch-and-hold menus.
+struct ProjectFind: View {
+    @EnvironmentObject private var model: IPadModel
+    @ObservedObject var state: FindInFilesState
+
+    var body: some View {
+        FindInFilesContent(
+            state: state,
+            host: model,
+            projectName: model.workspace == nil ? nil : model.projectTitle,
+            open: { model.openSearchMatch($0, match: $1, placement: $2) },
+            escape: { if model.area.popup?.entry == SmartEntry.findID { model.closePopup() } }
+        ) { file, header in
+            header.compactContextMenu(highlight: .rounded) {
+                if let first = file.matches.first {
+                    ContextMenuItem.button("Open First Match", systemImage: "arrow.up.forward.square") {
+                        model.openSearchMatch(file, match: first)
                     }
-                    status = summary.statusLabel
-                case .failed(let error): status = error.message
+                    ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                        model.openSearchMatch(file, match: first, placement: .pane)
+                    }
+                    ContextMenuItem.button("Open in Background", systemImage: "sidebar.leading") {
+                        model.openInBackground([model.entry(for: file.fileURL, isDirectory: false)])
+                    }
+                    ContextMenuItem.divider
+                    ContextMenuItem.openInSplit(edges: [.right, .bottom]) { edge in
+                        model.openSearchMatch(file, match: first, placement: .split(edge))
+                    }
+                    ContextMenuItem.divider
                 }
+                openFolderItem(file)
             }
+        } matchRow: { file, match, row in
+            row.compactContextMenu(highlight: .rounded) {
+                ContextMenuItem.button("Open", systemImage: "arrow.up.forward.square") {
+                    model.openSearchMatch(file, match: match)
+                }
+                ContextMenuItem.button("Open in Pane", systemImage: "rectangle.inset.filled") {
+                    model.openSearchMatch(file, match: match, placement: .pane)
+                }
+                ContextMenuItem.divider
+                ContextMenuItem.openInSplit { edge in model.openSearchMatch(file, match: match, placement: .split(edge)) }
+                ContextMenuItem.divider
+                openFolderItem(file)
+            }
+        }
+    }
+
+    private func openFolderItem(_ file: SearchFileResult) -> ContextMenuItem {
+        .button(
+            EditorCommand.openContainingFolder.descriptor.title,
+            systemImage: "folder",
+            disabled: !model.canOpenContainingFolder(file.fileURL)
+        ) {
+            model.openContainingFolder(file.fileURL)
         }
     }
 }

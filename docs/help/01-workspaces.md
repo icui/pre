@@ -187,7 +187,9 @@ Switch back to Pre or pull down in a folder to refresh open files and expanded f
 
 ## Find in Files on Mac and iPad
 
-Press **⇧⌘F** or choose **Find in Files** from the iPad workspace menu. Search includes unsaved edits. Use the options for case, whole words, regular expressions and symbols. Filter by file type or include and exclude patterns. Choose a match to open its location.
+Press **⇧⌘F** or choose **Find in Files** from the iPad workspace menu. Search includes unsaved edits. Use the buttons beside the search field for case, whole words, regular expressions and symbols, and the filter button for file type, include and exclude patterns, **Changed Files Only** (in a Git repository) and **Respect .gitignore**. Matches are grouped by file; choose a file name to collapse or expand its matches, and a match to open its location.
+
+On iPad, the header has **Previous Match**, **Next Match** and **Refresh Search**. In a narrow pane they are in the header's menu. Touch and hold a file or match for more ways to open it. With a hardware keyboard, use **↑** and **↓** in the search field to choose a match and **Return** to open it. Closing Find's pane clears the search; minimizing it keeps the search.
 
 Editing a match keeps your place in the list. Save to refresh the results. Search also refreshes after external changes on Mac and when you return to Pre on iPad. Unavailable files are counted separately. Download missing content in Files and refresh to search it.
 

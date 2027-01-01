@@ -229,6 +229,8 @@ public struct FindSearchField: UIViewRepresentable {
     let onSubmit: () -> Void
     let onShiftSubmit: (() -> Void)?
     let onEscape: () -> Void
+    let onMoveDown: (() -> Void)?
+    let onMoveUp: (() -> Void)?
     let onTab: (() -> Void)?
     let onBacktab: (() -> Void)?
     let onRegisterField: ((FindFieldView) -> Void)?
@@ -243,6 +245,8 @@ public struct FindSearchField: UIViewRepresentable {
         onSubmit: @escaping () -> Void,
         onShiftSubmit: (() -> Void)? = nil,
         onEscape: @escaping () -> Void,
+        onMoveDown: (() -> Void)? = nil,
+        onMoveUp: (() -> Void)? = nil,
         onTab: (() -> Void)? = nil,
         onBacktab: (() -> Void)? = nil,
         onRegisterField: ((FindFieldView) -> Void)? = nil
@@ -256,6 +260,8 @@ public struct FindSearchField: UIViewRepresentable {
         self.onSubmit = onSubmit
         self.onShiftSubmit = onShiftSubmit
         self.onEscape = onEscape
+        self.onMoveDown = onMoveDown
+        self.onMoveUp = onMoveUp
         self.onTab = onTab
         self.onBacktab = onBacktab
         self.onRegisterField = onRegisterField
@@ -293,6 +299,8 @@ public struct FindSearchField: UIViewRepresentable {
         coordinator.parent = self
         field.onShiftSubmit = onShiftSubmit
         field.onEscape = onEscape
+        field.onMoveDown = onMoveDown
+        field.onMoveUp = onMoveUp
         field.onTab = onTab
         field.onBacktab = onBacktab
         onRegisterField?(field)
@@ -326,6 +334,8 @@ public struct FindSearchField: UIViewRepresentable {
     public final class KeyField: UITextField {
         fileprivate var onShiftSubmit: (() -> Void)?
         fileprivate var onEscape: (() -> Void)?
+        fileprivate var onMoveDown: (() -> Void)?
+        fileprivate var onMoveUp: (() -> Void)?
         fileprivate var onTab: (() -> Void)?
         fileprivate var onBacktab: (() -> Void)?
         private var wantsFocus = false
@@ -362,12 +372,16 @@ public struct FindSearchField: UIViewRepresentable {
             if onShiftSubmit != nil { commands.append(UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(shiftSubmit))) }
             if onTab != nil { commands.append(UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tab))) }
             if onBacktab != nil { commands.append(UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(backtab))) }
+            if onMoveDown != nil { commands.append(UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(moveDown))) }
+            if onMoveUp != nil { commands.append(UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(moveUp))) }
             commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
             return commands
         }
 
         @objc private func escape() { onEscape?() }
         @objc private func shiftSubmit() { onShiftSubmit?() }
+        @objc private func moveDown() { onMoveDown?() }
+        @objc private func moveUp() { onMoveUp?() }
         @objc private func tab() { onTab?() }
         @objc private func backtab() { onBacktab?() }
     }

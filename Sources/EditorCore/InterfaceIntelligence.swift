@@ -823,7 +823,7 @@ public enum SearchProposalValidator {
         isWholeWord: Bool,
         symbolsOnly: Bool = false,
         contentScope: SearchContentScope = .all,
-        gitScope: SearchGitScope = .all,
+        changedFilesOnly: Bool = false,
         includeGlobs rawInclude: [String],
         excludeGlobs rawExclude: [String],
         respectGitignore: Bool,
@@ -855,7 +855,7 @@ public enum SearchProposalValidator {
             isWholeWord: isWholeWord,
             symbolsOnly: symbolsOnly,
             contentScope: contentScope,
-            gitScope: gitScope,
+            changedFilesOnly: changedFilesOnly,
             includeGlobs: includeGlobs,
             excludeGlobs: excludeGlobs,
             respectGitignore: respectGitignore
@@ -880,7 +880,7 @@ public enum SearchProposalValidator {
         question: String,
         clauses rawClauses: [SearchPlanClause],
         contentScope: SearchContentScope = .all,
-        gitScope: SearchGitScope = .all,
+        changedFilesOnly: Bool = false,
         includeGlobs rawInclude: [String] = [],
         excludeGlobs rawExclude: [String] = [],
         respectGitignore: Bool = true,
@@ -935,7 +935,7 @@ public enum SearchProposalValidator {
             isWholeWord: primary.isWholeWord,
             symbolsOnly: primary.tool == .symbol,
             contentScope: contentScope,
-            gitScope: asksAboutGitChanges(question) ? gitScope : .all,
+            changedFilesOnly: changedFilesOnly && asksAboutGitChanges(question),
             includeGlobs: includeGlobs,
             excludeGlobs: excludeGlobs,
             respectGitignore: respectGitignore
@@ -954,8 +954,7 @@ public enum SearchProposalValidator {
 /// "files changed on disk" as "modified in Git" and then finds nothing (live check, 2026-12-04).
 func asksAboutGitChanges(_ question: String) -> Bool {
     let words = Set(question.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init))
-    let cues: Set<String> = ["git", "uncommitted", "committed", "commit", "commits", "staged", "unstaged",
-                             "modified", "recent", "recently", "diff", "branch", "touched", "my"]
+    let cues: Set<String> = ["git", "uncommitted", "staged", "unstaged", "modified", "diff", "touched", "my"]
     return !words.isDisjoint(with: cues)
 }
 
@@ -1571,7 +1570,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
                 question: trimmed,
                 clauses: scripted.clauses,
                 contentScope: scripted.proposedQuery.contentScope,
-                gitScope: scripted.proposedQuery.gitScope,
+                changedFilesOnly: scripted.proposedQuery.changedFilesOnly,
                 includeGlobs: scripted.proposedQuery.includeGlobs,
                 excludeGlobs: scripted.proposedQuery.excludeGlobs,
                 respectGitignore: scripted.proposedQuery.respectGitignore,
@@ -1586,7 +1585,7 @@ public struct FixtureInterfaceIntelligence: InterfaceIntelligenceProvider {
             isWholeWord: scripted.proposedQuery.isWholeWord,
             symbolsOnly: scripted.proposedQuery.symbolsOnly,
             contentScope: scripted.proposedQuery.contentScope,
-            gitScope: scripted.proposedQuery.gitScope,
+            changedFilesOnly: scripted.proposedQuery.changedFilesOnly,
             includeGlobs: scripted.proposedQuery.includeGlobs,
             excludeGlobs: scripted.proposedQuery.excludeGlobs,
             respectGitignore: scripted.proposedQuery.respectGitignore,
