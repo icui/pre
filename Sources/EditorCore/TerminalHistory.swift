@@ -3,6 +3,24 @@ import PreCore
 
 public struct TerminalHistory: Codable, Equatable, Identifiable, Sendable {
     public static let idPrefix = "terminal-history:"
+
+    /// Whether `id` is a past terminal's, here or listed from another workspace (`workspace/<id>/terminal-history:…`).
+    public static func isPastTerminal(_ id: SmartEntry.ID) -> Bool {
+        if id.hasPrefix(idPrefix) { return true }
+        let parts = id.split(separator: "/", maxSplits: 2)
+        return parts.count == 3 && parts[0] == "workspace" && parts[2].hasPrefix(idPrefix)
+    }
+
+    /// Puts the past terminals in `entries` newest-closed first, in the places they already hold.
+    /// `closed` has each one's closing time by entry ID. Other entries don't move.
+    public static func newestClosedFirst(_ entries: [SmartEntry], closed: [SmartEntry.ID: Date]) -> [SmartEntry] {
+        let places = entries.indices.filter { closed[entries[$0].id] != nil }
+        let sorted = places.map { entries[$0] }.sorted { closed[$0.id]! > closed[$1.id]! }
+        var result = entries
+        for (place, entry) in zip(places, sorted) { result[place] = entry }
+        return result
+    }
+
     public let id: String
     public var title: String
     public let command: String?

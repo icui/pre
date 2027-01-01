@@ -11,6 +11,7 @@ import SwiftUI
     var checkoutBusy: Bool { get }
     var checkoutHasEdits: Bool { get }
     var checkoutEntries: [SmartEntry] { get }
+    var terminalHistory: [TerminalHistory] { get }
     func bindWorkspace(_ id: UUID)
     func openCheckoutEntry(_ entry: SmartEntry)
     func loadCheckout(_ url: URL, id: UUID) throws -> Self
@@ -289,6 +290,19 @@ import SwiftUI
             row.chatProvider = entry.chatProvider
             return row
         }
+    }
+
+    /// `own` and the other workspaces' entries, with past terminals newest-closed first across the project,
+    /// so the sidebar limit keeps the newest.
+    public func projectEntries(_ own: [SmartEntry], for model: Model) -> [SmartEntry] {
+        let shared = sharedEntries(for: model)
+        guard !shared.isEmpty else { return own }
+        var closed: [SmartEntry.ID: Date] = [:]
+        for record in model.terminalHistory { closed[record.id] = record.closed }
+        for (id, other) in models where other !== model {
+            for record in other.terminalHistory { closed["workspace/\(id)/\(record.id)"] = record.closed }
+        }
+        return TerminalHistory.newestClosedFirst(own + shared, closed: closed)
     }
 
     @discardableResult public func route(_ id: String) -> Bool {

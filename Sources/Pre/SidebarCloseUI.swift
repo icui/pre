@@ -18,7 +18,7 @@ extension WorkspaceWindowModel {
                                         chats: chatSidebarEntries)
         let openIDs: Set<SmartEntry.ID>
         if source == SidebarSource.workspace {
-            raw += workspaces?.sharedEntries(for: self) ?? []
+            raw = workspaces?.projectEntries(raw, for: self) ?? raw
             let orderedOpen = orderedOpenSidebarEntryIDs
             openIDs = Set(orderedOpen)
             let existingIDs = Set(raw.map(\.id))

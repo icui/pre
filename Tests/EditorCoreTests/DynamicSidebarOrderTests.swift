@@ -166,3 +166,25 @@ func openEntriesAreExcludedFromLimits(mode: DynamicSidebarMode) {
     #expect(ranked.filter { $0.id.hasPrefix("terminal-history:") }.map(\.id) == [history[2].id])
     #expect(Set(ranked.filter { $0.kind == .chat }.map(\.id)) == [chats[0].id, chats[1].id, chats[3].id])
 }
+
+@Test(arguments: DynamicSidebarMode.allCases)
+func otherWorkspacesPastTerminalsCountTowardLimit(mode: DynamicSidebarMode) {
+    let own = SmartEntry(id: "terminal-history:1", kind: .terminal, title: "Shell")
+    let shared = (2...5).map { SmartEntry(id: "workspace/A/terminal-history:\($0)", kind: .terminal, title: "Shell \($0)") }
+    let live = SmartEntry(id: "workspace/A/terminal:1", kind: .terminal, title: "Live")
+    let rows = DynamicSidebarOrder().sorted([own] + shared + [live], mode: mode, custom: [], limits: [.history: 2])
+    #expect(Set(rows.map(\.id)) == [own.id, shared[0].id, live.id])
+}
+
+@Test(arguments: DynamicSidebarMode.allCases)
+func limitKeepsTheNewestClosedTerminalAcrossWorkspaces(mode: DynamicSidebarMode) {
+    let own = SmartEntry(id: "terminal-history:own", kind: .terminal, title: "Own")
+    let file = SmartEntry(id: "f", kind: .file, title: "F")
+    let old = SmartEntry(id: "workspace/A/terminal-history:old", kind: .terminal, title: "Old")
+    let new = SmartEntry(id: "workspace/B/terminal-history:new", kind: .terminal, title: "New")
+    let closed = [own.id: Date(timeIntervalSince1970: 2), old.id: Date(timeIntervalSince1970: 1), new.id: Date(timeIntervalSince1970: 3)]
+    let merged = TerminalHistory.newestClosedFirst([own, file, old, new], closed: closed)
+    #expect(merged == [new, file, own, old])
+    let rows = DynamicSidebarOrder().sorted(merged, mode: mode, custom: [], limits: [.history: 1])
+    #expect(Set(rows.map(\.id)) == [file.id, new.id])
+}

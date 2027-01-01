@@ -309,7 +309,7 @@ public enum CuratedSidebarRanker {
                 let idx = c.sequenceIndex ?? index
                 score += max(2.0, 12.0 - Double(idx) * 2.0)
                 noteReason(30, idx == 0 ? "Latest commit" : "Recent commit")
-            } else if c.kind == .terminal && c.id.hasPrefix("terminal-history:") {
+            } else if c.kind == .terminal && TerminalHistory.isPastTerminal(c.id) {
                 let idx = c.sequenceIndex ?? index
                 score += max(2.0, 14.0 - Double(idx) * 2.0)
                 noteReason(35, idx == 0 ? "Most recently closed terminal" : "Past terminal")
@@ -338,8 +338,8 @@ public enum CuratedSidebarRanker {
 
         let sorted = scored.sorted { lhs, rhs in
             // Preserve closing order among past terminals (decided 2026-11-24).
-            if lhs.candidate.id.hasPrefix("terminal-history:"),
-               rhs.candidate.id.hasPrefix("terminal-history:"),
+            if TerminalHistory.isPastTerminal(lhs.candidate.id),
+               TerminalHistory.isPastTerminal(rhs.candidate.id),
                let lSeq = lhs.candidate.sequenceIndex,
                let rSeq = rhs.candidate.sequenceIndex,
                lSeq != rSeq {

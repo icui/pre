@@ -191,7 +191,7 @@ final class WorkspaceIntelligenceState {
                     defer { commitIndex += 1 }
                     return commitIndex
                 }
-                if entry.kind == .terminal && entry.id.hasPrefix("terminal-history:") {
+                if entry.kind == .terminal && TerminalHistory.isPastTerminal(entry.id) {
                     defer { historyIndex += 1 }
                     return historyIndex
                 }

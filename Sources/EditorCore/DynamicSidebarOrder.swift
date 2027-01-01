@@ -24,7 +24,7 @@ public enum DynamicSidebarGroup: String, CaseIterable, Sendable {
         case .settings: self = .settings
         case .find: self = .find
         case .changes, .diff, .worktrees, .github: self = .changes
-        case .terminal: self = entry.id.hasPrefix("terminal-history:") ? .history : .terminals
+        case .terminal: self = TerminalHistory.isPastTerminal(entry.id) ? .history : .terminals
         case .tasksEditor, .build: self = .builds
         case .problems: self = .problems
         case .file: self = .files
