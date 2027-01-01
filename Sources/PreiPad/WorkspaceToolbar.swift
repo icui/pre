@@ -301,7 +301,7 @@ private extension IPadModel {
     var layoutActions: TitlebarLayoutMenuItems.Actions {
         .init(splitRight: { self.perform(.splitRight) }, splitBelow: { self.perform(.splitBelow) },
               resetSizes: { self.perform(.resetSplitSizes) }, closeSplit: { self.perform(.closeSplit) },
-              closeOthers: { self.closeOtherPanes() })
+              closeOthers: { self.perform(.closeOtherPanes) })
     }
 }
 #endif

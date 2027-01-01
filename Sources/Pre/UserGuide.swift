@@ -58,66 +58,10 @@ struct UserGuide: View {
     @ViewBuilder
     private var article: some View {
         if let topic = selected {
-            UserGuideArticleView(topic: topic, findController: findController, findState: findController.findState)
+            GuideArticle(topic: topic, findController: findController)
         } else {
             Text(library.error ?? "No matching topics").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-}
-
-private struct UserGuideArticleView: View {
-    let topic: GuideTopic
-    @ObservedObject var findController: SegmentedFindController
-    @ObservedObject var findState: EditorFindState
-
-    var body: some View {
-        let _ = findController.highlightRevision
-        VStack(spacing: 0) {
-            if findState.isPresented {
-                EditorFindBar(buffer: findController, state: findState, title: "Find in Pre Help")
-                Divider()
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(topic.blocks.indices, id: \.self) { index in
-                            block(topic.blocks[index], index: index)
-                        }
-                    }
-                    .popupSafeTextSelection()
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .id(topic.id)
-                .onChange(of: findController.scrollRequest) {
-                    if let target = findController.activeMatchTarget {
-                        withAnimation(.easeInOut(duration: 0.15)) {
-                            proxy.scrollTo(target, anchor: .center)
-                        }
-                    }
-                }
-            }
-        }
-        .onAppear { syncSegments() }
-        .onChange(of: topic.id) {
-            syncSegments()
-            if findState.isPresented {
-                findController.updateFindMatches(jumpToNearest: true)
-            }
-        }
-    }
-
-    private func syncSegments() {
-        let structured = topic.blocks.enumerated().flatMap { index, block in
-            block.findSegments(blockIndex: index)
-        }
-        findController.structuredSegments = { structured }
-    }
-
-    private func block(_ block: ChatMarkdownBlock, index: Int) -> some View {
-        MarkdownBlockView(block: block, index: index) { text, id, slice in
-            findController.highlighted(text, id: id, sliceUTF16Range: slice)
         }
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 
 /// The unified input box's text field, for the input-box keybinding scope.
 protocol UnifiedInputField: AnyObject {}
@@ -135,6 +136,32 @@ enum KeybindingDispatch {
         }
         model.escape()
         return true
+    }
+
+    private static var recordingMonitor: Any?
+
+    /// Sends the key window's keys to Settings' recorder, or back to the commands.
+    static func record(_ recorder: ShortcutRecorder, _ isOn: Bool) {
+        if let recordingMonitor { NSEvent.removeMonitor(recordingMonitor) }
+        recordingMonitor = nil
+        isRecording = isOn
+        guard isOn else { return }
+        let window = NSApp.keyWindow
+        recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak recorder] event in
+            let consumed = MainActor.assumeIsolated {
+                guard let recorder, event.window === window else {
+                    recorder?.stop()
+                    return false
+                }
+                if event.keyCode == 53, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                    recorder.stop()
+                } else {
+                    recorder.record(shortcut(for: event))
+                }
+                return true
+            }
+            return consumed ? nil : event
+        }
     }
 
     /// `cmd+shift+f` for an event with ⌘ or ⌃, nil otherwise.

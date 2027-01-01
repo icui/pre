@@ -221,13 +221,14 @@ struct FileContent: View {
     @EnvironmentObject private var model: IPadModel
     let url: URL
     let pane: MainAreaLayout.PaneID?
-    @State private var selection: TextSelection?
-    @State private var readOnlyRange: NSRange?
+    @State private var jump: CodeJump?
 
     var body: some View {
         content.task(id: url) { model.ensureLoaded(url) }
             .onChange(of: model.searchTarget?.match, initial: true) { revealMatch() }
             .onChange(of: model.buffers[url] != nil) { revealMatch() }
+            // The editor is made anew after a preview, and would show the last match again.
+            .onChange(of: model.previews.contains(url)) { _, isPreview in if isPreview { jump = nil } }
     }
 
     private func revealMatch() {
@@ -235,12 +236,13 @@ struct FileContent: View {
         model.searchTarget = nil
         let text = buffer.text as NSString
         let match = target.match
-        let line = LineIndex(text).contentRange(forLine: match.line, in: text)
-        let range = NSRange(location: line.location + match.column - 1, length: match.utf16Length)
-        guard let indices = Range(range, in: buffer.text) else { return }
-        if buffer.canWrite { selection = TextSelection(range: indices) }
-        else { readOnlyRange = range }
+        let range = NSRange(location: LineIndex(text).offset(line: match.line, column: match.column, in: text),
+                            length: match.utf16Length)
+        guard NSMaxRange(range) <= text.length else { return }
+        jump = CodeJump(range: range, problemLine: target.showsProblems ? match.line : nil)
     }
+
+    private var problems: [TaskProblem] { model.problems.all.filter { $0.fileURL == url } }
 
     @ViewBuilder
     private var content: some View {
@@ -265,15 +267,12 @@ struct FileContent: View {
                 if model.previews.contains(url) {
                     TextFilePreview(url: url, text: buffer.text, root: model.workspace?.root)
                 } else if buffer.canWrite {
-                    TextEditor(text: model.binding(for: url), selection: $selection)
-                        .scrollContentBackground(.hidden)
-                        .font(.system(.body, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
+                    CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump, problems: problems,
+                                 selectionChanged: { model.noteSelection($0, in: url) },
+                                 edited: { model.binding(for: url).wrappedValue = $0 })
                         .onChange(of: buffer.text) {
                             if let pane { model.commitProvisional(pane) }
                         }
-                        .onChange(of: selection) { model.noteSelection(selection, in: url) }
                 } else {
                     VStack(spacing: 0) {
                         Label("Read Only", systemImage: "lock")
@@ -281,7 +280,8 @@ struct FileContent: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
                             .background(PaneColors.inputBackground)
                         Divider()
-                        ReadOnlyText(text: buffer.text, range: readOnlyRange)
+                        CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump, problems: problems,
+                                     selectionChanged: { model.noteSelection($0, in: url) })
                     }
                 }
             }
@@ -289,51 +289,43 @@ struct FileContent: View {
     }
 }
 
-struct ReadOnlyText: UIViewRepresentable {
-    let text: String
-    let range: NSRange?
-
-    final class Coordinator { var shown: NSRange? }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.isEditable = false
-        view.backgroundColor = .clear
-        view.textColor = .paneLabel
-        view.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
-        view.adjustsFontForContentSizeCategory = true
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text { view.text = text }
-        if let range, range != context.coordinator.shown, NSMaxRange(range) <= view.textStorage.length {
-            context.coordinator.shown = range
-            view.selectedRange = range
-            view.scrollRangeToVisible(range)
-        }
-    }
-}
-
 struct MarkdownPreview: View {
     let text: String
     @State private var blocks: [ChatMarkdownBlock] = []
+    @StateObject private var find = SegmentedFindController()
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(blocks.indices, id: \.self) { index in
-                    MarkdownBlockView(block: blocks[index], index: index)
+        FindPane(find, title: "Find in Preview") {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(blocks.indices, id: \.self) { index in
+                            MarkdownBlockView(block: blocks[index], index: index) { text, id, slice in
+                                find.highlighted(text, id: id, sliceUTF16Range: slice)
+                            }
+                        }
+                    }
+                    .popupSafeTextSelection()
+                    .padding()
                 }
+                .onChange(of: find.scrollRequest) { showMatch(proxy) }
             }
-            .popupSafeTextSelection()
-            .padding()
         }
         .task(id: text) {
             let parsed = await Task.detached { [text] in ChatMarkdownBlock.parse(text) }.value
-            if !Task.isCancelled { blocks = parsed }
+            guard !Task.isCancelled else { return }
+            blocks = parsed
+            let segments = parsed.enumerated().flatMap { $1.findSegments(blockIndex: $0) }
+            find.structuredSegments = { segments }
+            if find.findState.isPresented { find.updateFindMatches(jumpToNearest: false) }
         }
+    }
+
+    /// The lazy stack knows only its blocks until they're laid out, so go to the match's block first, then to its place inside.
+    private func showMatch(_ proxy: ScrollViewProxy) {
+        guard let target = find.activeMatchTarget else { return }
+        if let block = (target.base as? MarkdownFindTarget)?.blockIndex { proxy.scrollTo(block, anchor: .center) }
+        DispatchQueue.main.async { proxy.scrollTo(target, anchor: .center) }
     }
 }
 
@@ -342,6 +334,7 @@ struct MarkdownPreview: View {
 /// The bundled guide, with the Mac's topic list and article rendering.
 struct GuideView: View {
     @ObservedObject var library: GuideLibrary
+    @StateObject private var find = SegmentedFindController(displayName: "Pre Help")
 
     var body: some View {
         GeometryReader { proxy in
@@ -372,6 +365,7 @@ struct GuideView: View {
             }
         }
         .accessibilityIdentifier("PreUserGuide")
+        .findable(find)
     }
 
     private var search: some View {
@@ -387,17 +381,7 @@ struct GuideView: View {
     @ViewBuilder
     private var article: some View {
         if let topic = library.selected {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(topic.blocks.indices, id: \.self) { index in
-                        MarkdownBlockView(block: topic.blocks[index], index: index)
-                    }
-                }
-                .popupSafeTextSelection()
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .id(topic.id)
+            GuideArticle(topic: topic, findController: find)
         } else {
             Text(library.error ?? "No matching topics").foregroundStyle(.paneSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

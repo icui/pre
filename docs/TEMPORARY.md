@@ -35,7 +35,7 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 | `PreiPadBuildProbe` (`YES`) | `RemoteBuildProbe` in `Sources/PreiPad/TaskProbe.swift`; run by `scripts/verify-ipad-build.sh` and `scripts/verify-ipad-worktrees.sh` (shared setup in `scripts/ipad-build-probe.sh`) | Drives work on a host in the simulator through the same model calls as the buttons. The first script checks relaunch recovery, stale diagnostics, the choices before a run, Stop, and a project without a host. The second checks a worktree for each branch, commits coming back, diverged branches, chats keeping their branch, a conflict resolved on the host, deleting a branch, and Manage Host Worktrees. | Keep while the iPad app has no UI automation. |
 | `PreiPadClone` (`YES`) | `RootView` in `Sources/PreiPad/RootView.swift` | Opens Clone Repository at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreiPadCloneURL` (URL) | `CloneRepositoryView` in `Sources/PreiPad/CloneViews.swift` | Fills in the address, with `PreiPadClone YES`, to look at the HTTPS and SSH forms. | Keep while the iPad app has no UI automation. |
-| `PreiPadPresentationProbe` (`YES`) | `PresentationProbe` in `Sources/PreiPad/PresentationProbe.swift`; use with `PreiPadFixture sample` | Moves README between pane, popup and sidebar through the same model calls as the buttons and gestures, including reopening and resizing, and prints whether its text view, selection, draft and focus survive. Checks that a sidebar swipe floats an existing pane. With `PreiPadLayout chat` it opens Settings over a chat, resolves a terminal ID during opening and pinches the focused terminal without connecting to a host. With `PreiPadLayout windows` it creates a temporary second project, checks window isolation and reuse, then closes the second window and removes the temporary folder. With `PreAnimationScale 12` it plays the moves slowly for a recording. | Keep while the iPad app has no UI automation. |
+| `PreiPadPresentationProbe` (`YES`) | `PresentationProbe` in `Sources/PreiPad/PresentationProbe.swift`; use with `PreiPadFixture sample` | Moves README between pane, popup and sidebar through the same model calls as the buttons and gestures, including reopening and resizing, and prints whether its text view, selection, draft and focus survive. Checks that a sidebar swipe floats an existing pane. With `PreiPadLayout chat` it opens Settings over a chat, resolves a terminal ID during opening and pinches the focused terminal without connecting to a host, then checks its shortcuts, Esc in popups, **New File**, **Clear Screen** and **Show Terminal**. With `PreiPadLayout windows` it creates a temporary second project, checks window isolation and reuse, then closes the second window and removes the temporary folder. With `PreAnimationScale 12` it plays the moves slowly for a recording. | Keep while the iPad app has no UI automation. |
 | `PreiPadHosts` (`YES`) | `PreiPadApp` in `Sources/PreiPad/PreiPadApp.swift` | Opens Settings › Hosts at launch, for simulator looks without tapping. | Keep while the iPad app has no UI automation. |
 | `PreSwipeDebug` | `Sources/Pre/SwipeController.swift` | Logs swipe frames and state. | Keep. |
 | `PreAnimationScale` | `SwipeController.swift` | Slows or speeds swipe animation for frame-by-frame captures. | Keep. |
@@ -61,10 +61,6 @@ Set with `open "build/Pre Dev.app" --args -Key value` or `defaults write dev.ccu
 
 | Item | Where | Why it exists | Plan |
 |---|---|---|---|
-
-## TextKit 2 validation
-
-**Remove** the iPad `-PreTextKit` sample editor (`TextKitLab`, iOS only), `TextKitSample`, temporary PreProbe files and the iPad launch branch after the physical iPad comparison in step 41 and the iPad editor switch. The Mac editor runs on TextKit 2 and has no prototype access (step 3). See [measurements and launch commands](textkit-validation.md).
 
 ## Design notes
 

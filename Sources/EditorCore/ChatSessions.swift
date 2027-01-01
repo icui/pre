@@ -929,6 +929,28 @@ public enum ChatSegment: Equatable, Sendable {
     /// A display equation: `$$…$$` or `\[…\]` starting a line.
     case math(String)
 
+    /// A reply's text as the transcript shows it, without its Markdown syntax: what Find in Chat searches.
+    public static func shownText(_ markdown: String) -> String {
+        let lines = parse(markdown).flatMap { segment -> [String] in
+            let blocks: [ChatMarkdownBlock]
+            switch segment {
+            case let .code(_, text): return [text]
+            case let .prose(text): blocks = ChatMarkdownBlock.parse(text)
+            case let .math(latex): blocks = ChatMarkdownBlock.parse("$$\(latex)$$")
+            }
+            return blocks.flatMap { block -> [String] in
+                switch block {
+                case let .paragraph(text, _), let .heading(text, _), let .listItem(text, _, _, _, _):
+                    [String(text.characters)]
+                case let .table(header, rows): (header + rows.joined()).map { String($0.characters) }
+                case let .code(text): [text]
+                case .rule: []
+                }
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
     public static func parse(_ markdown: String) -> [ChatSegment] {
         var segments: [ChatSegment] = []
         var prose: [Substring] = []

@@ -2,6 +2,10 @@
 
 Double-click any file in **Projects** or click it in the sidebar to open it in an editor pane. Recognized languages are syntax-highlighted automatically, with spelling and smart substitutions turned off for code.
 
+Line numbers appear beside the text, with the cursor's line emphasized. A wrapped line has one number. Hide them with **Settings → Editor → Line Numbers**.
+
+On iPad, files have the same colors and line numbers as on the Mac, including read-only files, files on a host and the conflict editor. Long lines always wrap, and the text follows the iPad's text size. Themes and custom languages are Mac only.
+
 Choose **File → New File** in a file popup to start a blank document in the same popup.
 
 ## Essential shortcuts
@@ -72,6 +76,8 @@ Right-click in the editor for **New Chat with Selection** (or **New Chat with Fi
 
 Press **⌘F** to search within the active pane — code files, file diffs, chat review diffs, branch diffs, comparisons, past commits, live and past terminals, task output, chats, Pre Help, and Markdown or PDF previews — or **⌥⌘F** in a code file to replace text. Use **⌘G** and **⇧⌘G** to step through matches, **⌘E** to search for the current selection, and **Esc** to close the find bar.
 
+On iPad, the same find bar works in the same kinds of panes, with the same keys on a hardware keyboard. Without one, touch and hold the pane's title and choose **Find in Page…**, or open the command palette and choose **Find in Page** or **Find and Replace**. In a narrow pane, the case, whole word and regex options move into one menu in the find bar. In a very narrow pane, on the Mac too, the controls move below the search field.
+
 Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 
 1. Enter a query (literal text or regex) and use **Aa** (case), **ab** (whole word), **.*** (regex), or **ƒ** (symbol declarations only).
@@ -79,7 +85,3 @@ Press **⇧⌘F** to open **Find in Files** and search across the workspace:
 3. Click any result to open that file and line as a popup, **⌥-click** to open it in a pane, or **⌘-click** to open it in a split to the right. If Find is in a pane and the file is already in another pane, a click goes to that pane. Right-click a result for more, such as **Add to Chat**.
 4. If a plain (non-regex) search finds nothing and a word of five or more letters looks like a misspelled name from your workspace, **No Results** offers **Search for “…”** with the corrected spelling, but only when that spelling has matches with your current options and filters. For example, `TaskDefinitoin` offers `TaskDefinition`. Click it to search again. This works without the on-device model.
 5. To compare a tracked file with its last committed version, choose **Git → Compare with Last Commit**.
-
-## Developer preview
-
-Launch the iPad build with `-PreTextKit unicode` to open a disposable sample. Wait for the timing results before typing. **Next** selects the next search match, **Diagnostic** cycles through the red-numbered lines and **Resize** changes the wrap width. Relaunch normally to return to the workspace. Sample edits are discarded.

@@ -12,6 +12,8 @@ Run interactive shells, define repeatable build or test tasks, and jump straight
 | Close and end the shell | Click **×** or press `⌘W` (asks first if a command is still running; moves to past terminals) |
 | Hide while keeping the shell alive | Click **−** (Minimize to Sidebar) or pinch in |
 
+On iPad with a hardware keyboard, the same shortcuts work. The commands are in the **View** menu, and **Clear Screen** and **Clear Scrollback** (`⌥⌘K`) are in **Edit**. New terminals open on the project’s host. **Esc** goes to the shell, also in a popup; close the popup with `⌘W`. To send Option as Meta instead of typing characters such as ü, turn on **Settings → Keyboard → Use Option as Meta in Terminals**.
+
 In a terminal popup, **New Terminal** opens the shell in the same popup. Any previous shell stays available in the sidebar.
 
 When a local shell moves out of the workspace folder, the pane header shows its current path after the title (relative inside the workspace, or `~`-abbreviated outside it). Hover over the title for the full path, ⌘-click the title for the folder hierarchy menu, or right-click the header for **Open Folder**, **Open Enclosing Folder**, **Enclosing Folders**, **Reveal in Finder**, and **Copy Path**.
@@ -80,9 +82,9 @@ To see a detected task, open **Workspace → Tasks → Configure Tasks** and cli
 
 1. Press **⌘L** and type a task’s label (for example `Build`), then press **Return**. Review and trust the command if Pre asks on first run.
 2. Watch streaming output in the running-build entry; click **Stop** to cancel or **Rerun** after it exits.
-3. Choose **Workspace → Show Problems** (⇧⌘M) and click any reported error or warning to jump to its file and line.
+3. Choose **Workspace → Show Problems** (⇧⌘M) and click or tap any reported error or warning to jump to its file and line.
 
-After the jump, a popover beside the line shows the error or warning message; click elsewhere to dismiss it. While problems remain, their line numbers in the editor are red (errors) or orange (warnings); click one to see the message again. Clicking a `path:line` link in task output does the same.
+After the jump, a popover beside the line shows the error or warning message; click or tap elsewhere to dismiss it. While problems remain, their line numbers in the editor are red (errors) or orange (warnings); click or tap one to see the message again. Clicking a `path:line` link in task output does the same.
 
 ### Trusting a task
 

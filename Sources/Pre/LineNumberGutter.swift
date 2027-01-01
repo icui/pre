@@ -85,21 +85,21 @@ final class LineNumberGutter: NSView {
         }
     }
     private var problemPopover: NSPopover?
-    private var pendingProblemLine: Int?
+    private var pendingProblem: (line: Int, column: Int)?
 
     /// Shows the problems on `line` once the editor sits in its final container. After a jump
     /// from Problems the editor first rides in the opening animation's copy, then moves to the
     /// real pane or popup, and AppKit closes a popover whose anchor moves.
-    func showProblemsWhenSettled(atLine line: Int) {
-        pendingProblemLine = line
+    func showProblemsWhenSettled(atLine line: Int, column: Int) {
+        pendingProblem = (line, column)
         showPendingProblems()
     }
 
     private func showPendingProblems() {
-        guard let line = pendingProblemLine, window != nil,
+        guard let (line, column) = pendingProblem, let text = textView?.textStorage?.mutableString, window != nil,
               let container = enclosingFillView, !container.isOpenerClone else { return }
-        pendingProblemLine = nil
-        showProblems(atLine: line)
+        pendingProblem = nil
+        showProblems(atLine: line, offset: lines().offset(line: line, column: column, in: text))
     }
 
     private var enclosingFillView: FillView? {
@@ -110,7 +110,7 @@ final class LineNumberGutter: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, pendingProblemLine != nil else { return }
+        guard window != nil, pendingProblem != nil else { return }
         // Once the new container has laid the editor out.
         DispatchQueue.main.async { [weak self] in self?.showPendingProblems() }
     }
@@ -183,23 +183,29 @@ final class LineNumberGutter: NSView {
             onSelectReviewThread?(thread)
             return
         }
-        if showProblems(atLine: line) { return }
+        let y = containerPoint.y - fragment.layoutFragmentFrame.minY
+        let row = fragment.textLineFragments.last { $0.typographicBounds.minY <= y }
+        let offset = manager.offset(of: fragment.rangeInElement.location) + (row?.characterRange.location ?? 0)
+        if showProblems(atLine: line, offset: offset) { return }
         super.mouseDown(with: event)
     }
 
-    /// Shows the messages of the task problems on `line` in a popover beside that line.
+    /// Shows the messages of the task problems on `line` in a popover beside the wrapped row
+    /// holding `offset`; the line's first row may be off screen.
     /// Returns false when the line has no problems or isn't laid out.
     @discardableResult
-    func showProblems(atLine line: Int) -> Bool {
+    func showProblems(atLine line: Int, offset: Int) -> Bool {
         let matching = problems.filter { $0.line == line }.sorted { $0.severity.rank < $1.severity.rank }
         guard !matching.isEmpty, let textView, textView.window != nil,
-              let manager = textView.textLayoutManager, let text = textView.textStorage?.mutableString,
-              let location = manager.location(at: lines().offset(line: line, column: 1, in: text)) else { return false }
+              let manager = textView.textLayoutManager,
+              let location = manager.location(at: offset) else { return false }
         manager.ensureLayout(for: NSTextRange(location: location))
         guard let fragment = manager.textLayoutFragment(for: location),
-              let first = fragment.textLineFragments.first else { return false }
+              let row = fragment.textLineFragments.last(where: {
+                  $0.characterRange.location <= offset - manager.offset(of: fragment.rangeInElement.location)
+              }) else { return false }
         let origin = textView.textContainerOrigin
-        var rect = first.typographicBounds.offsetBy(dx: fragment.layoutFragmentFrame.minX + origin.x,
+        var rect = row.typographicBounds.offsetBy(dx: fragment.layoutFragmentFrame.minX + origin.x,
                                                     dy: fragment.layoutFragmentFrame.minY + origin.y)
         rect.size.width = max(min(rect.width, textView.visibleRect.maxX - rect.minX), 1)
         guard textView.visibleRect.intersects(rect) else { return false }
@@ -209,10 +215,10 @@ final class LineNumberGutter: NSView {
         popover.behavior = .transient
         // Size it explicitly: left to itself the hosting view can lay the text out at the wrong
         // width and cut the message off after its first line.
-        let host = NSHostingController(rootView: ProblemMessagesPopover(problems: matching))
+        let host = NSHostingController(rootView: ProblemMessages(problems: matching))
         host.sizingOptions = []
         popover.contentViewController = host
-        popover.contentSize = host.sizeThatFits(in: NSSize(width: ProblemMessagesPopover.width, height: 10_000))
+        popover.contentSize = host.sizeThatFits(in: NSSize(width: ProblemMessages.width, height: 10_000))
         problemPopover = popover
         popover.show(relativeTo: rect, of: textView, preferredEdge: .maxY)
         return true
@@ -273,57 +279,9 @@ final class LineNumberGutter: NSView {
             draw(1, lineRect: NSRect(x: 0, y: 0, width: 1, height: height), baseline: textView.font?.ascender ?? font.ascender)
             return
         }
-        guard let viewport = manager.textViewportLayoutController.viewportRange else { return }
-        let end = manager.offset(of: viewport.endLocation)
         let bottom = convert(NSPoint(x: 0, y: bounds.maxY), to: textView).y - inset.y
-        manager.enumerateTextLayoutFragments(from: viewport.location, options: [.ensuresLayout]) { fragment in
-            let start = manager.offset(of: fragment.rangeInElement.location)
-            if start >= end && start < length { return false }
-            let frame = fragment.layoutFragmentFrame
-            if frame.minY > bottom { return false }
-            for (position, line) in fragment.textLineFragments.enumerated() {
-                let number: Int
-                if position == 0, index.isLineStart(start) {
-                    number = index.lineNumber(at: start)
-                } else if line.characterRange.length == 0, line.characterRange.location > 0 {
-                    // The empty last line after a trailing line break.
-                    number = index.lineNumber(at: length)
-                } else {
-                    continue
-                }
-                let rect = line.typographicBounds.offsetBy(dx: frame.minX, dy: frame.minY)
-                draw(number, lineRect: rect, baseline: line.glyphOrigin.y)
-            }
-            return start < length
+        manager.enumerateNumberedLines(index, length: length, above: bottom) { number, rect, baseline in
+            draw(number, lineRect: rect, baseline: baseline)
         }
-    }
-}
-
-/// The messages of the task problems on one editor line, shown after jumping from the Problems
-/// list or task output, or when clicking a highlighted line number.
-private struct ProblemMessagesPopover: View {
-    static let width: CGFloat = 420
-    let problems: [TaskProblem]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ForEach(problems) { problem in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: problem.severity.symbolName)
-                        .foregroundStyle(problem.severity.color)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(problem.message)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("\(problem.taskLabel) · line \(problem.locationLabel)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .padding(12)
-        .frame(width: Self.width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -1,20 +1,8 @@
 # TextKit 2 validation
 
-## Repeating the comparison
+Both editors run on TextKit 2. The prototypes and the sample generator these numbers came from are removed, so this page is a record.
 
-The Mac launch arguments below were removed in step 3, when the Mac editor moved to TextKit 2. Only the iPad sample remains, for step 41. Replace `unicode` with `large` or `long` for the other samples.
-
-```sh
-scripts/launch-ipad-sim.sh build/PreiPad.app -PreTextKit unicode
-```
-
-The Mac commands were `open "build/Pre Dev.app" --args -PreTextKit unicode`, adding `-PreBaseline YES` for FileBuffer.
-
-Each launch generates a Swift file in the app's temporary directory. The first line contains a 180-character string (30,000 in the long sample). Two unresolved references surround 500 rows of code or 50,000 in the large sample. Unicode rows include emoji with modifiers, a combining accent, Japanese and Arabic. The baseline uses FileBuffer with wrapping enabled. The prototypes share LineIndex, SyntaxHighlighter and UTF-16 search. Both mark literal `missing` tokens as fixed diagnostics.
-
-Wait for the report above the editor or read `PreProbe.txt` in the app's temporary directory. Check the engine after editing and scrolling, undo and the selected UTF-16 range (209, 7 or 30029, 7 for long). The color count covers token applications across the entire run. The file also records cumulative validation callbacks after opening and undo, then separate counts for each scroll and Find. For each scroll, synchronous callbacks occur during the request and forced display. Deferred callbacks run between the end of that request and the probe resuming on the main actor. Each row gives the furthest UTF-16 end offset validated during the step, the request time, the excess pause and process RSS immediately before the request and after resumption.
-
-The probe subtracts the requested 30 ms sleep from the actual elapsed pause. The result includes scheduling delays and any other main-thread work. It estimates how late the probe resumed, without attributing the entire delay to coloring. The on-screen maximum is the longest excess pause across all 20 steps. Final RSS is sampled after Find. FileBuffer uses a different highlighter and has no TextKit 2 callback. Use Resize, scroll to the top and check that wrapped continuations have no numbers. Use Next and Diagnostic to visit both ends. Replace a selected word and undo.
+The samples were Swift files. The first line held a 180-character string (30,000 in the long sample), then 500 rows of code, or 50,000 in the large sample. Unicode rows included emoji with modifiers, a combining accent, Japanese and Arabic.
 
 ## Measurements
 

@@ -43,7 +43,7 @@ public extension Notification.Name {
  *
  * Developers might want to surface UIs for `optionAsMetaKey` which defaults to
  * true.  This means that Option-Letter is hijacked for terminal purposes
- * to send the sequence ESC-Letter.   Users can toggle this with command-option-o
+ * to send the sequence ESC-Letter.
  *
  * Call the `getTerminal` method to get a reference to the underlying `Terminal` that backs this
  * view.
@@ -2642,11 +2642,6 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
             }
             uitiLog("pressesBegan keyCode:\(key.keyCode) chars:\(key.characters.debugDescription) ignoring:\(key.charactersIgnoringModifiers.debugDescription) modifiers:\(key.modifierFlags)")
             if !kittyFlags.isEmpty {
-                if key.modifierFlags.contains([.alternate, .command]) && key.charactersIgnoringModifiers == "o" {
-                    optionAsMetaKey.toggle()
-                    didHandleEvent = true
-                    continue
-                }
                 let repeatEventType: KittyKeyboardEventType = kittyFlags.contains(.reportEvents) ? .repeatPress : .press
                 if let functionKey = kittyFunctionalKey(for: key.keyCode) {
                     let isModifierKey = isKittyModifierKey(functionKey)
@@ -2824,10 +2819,12 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
             case .keyboardF9:
                 data = .bytes (EscapeSequences.cmdF [8])
             case .keyboardF10:
-                data = .bytes (EscapeSequences.cmdF [8])
+                data = .bytes (EscapeSequences.cmdF [9])
             case .keyboardF11:
                 data = .bytes (EscapeSequences.cmdF [10])
-            case .keyboardF12, .keyboardF13, .keyboardF14, .keyboardF15, .keyboardF16,
+            case .keyboardF12:
+                data = .bytes (EscapeSequences.cmdF [11])
+            case .keyboardF13, .keyboardF14, .keyboardF15, .keyboardF16,
                  .keyboardF17, .keyboardF18, .keyboardF19, .keyboardF20, .keyboardF21,
                  .keyboardF22, .keyboardF23, .keyboardF24:
                 break
@@ -2835,9 +2832,8 @@ open class TerminalView: UIScrollView, UITextInputTraits, UIKeyInput, UIScrollVi
                 break
                 
             default:
-                if key.modifierFlags.contains ([.alternate, .command]) && key.charactersIgnoringModifiers == "o" {
-                    optionAsMetaKey.toggle()
-                } else if (key.modifierFlags.contains (.alternate) && optionAsMetaKey) || metaModifier {
+                // Pre: Option as Meta is a setting, so ⌥⌘O doesn't toggle it, and ⌘ shortcuts aren't Meta.
+                if (key.modifierFlags.contains (.alternate) && !key.modifierFlags.contains (.command) && optionAsMetaKey) || metaModifier {
                     data = .text("\u{1b}\(key.charactersIgnoringModifiers)")
                     metaModifier = false
                 } else if key.modifierFlags.contains (.control) {

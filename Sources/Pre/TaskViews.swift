@@ -558,21 +558,3 @@ private struct ProblemRow: View {
         .accessibilityLabel("\(problem.severity.rawValue), \(problem.displayPath) line \(problem.line), \(problem.message)")
     }
 }
-
-extension TaskProblem.Severity {
-    var symbolName: String {
-        switch self {
-        case .error: "xmark.circle.fill"
-        case .warning: "exclamationmark.triangle.fill"
-        case .info: "info.circle"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .error: .red
-        case .warning: .orange
-        case .info: .secondary
-        }
-    }
-}

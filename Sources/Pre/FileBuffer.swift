@@ -732,11 +732,11 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
         if let query {
             findState.queryText = query
-            Self.writeFindPasteboard(query)
+            FindPasteboard.write(query)
         } else if let selected = selectedSingleLineText, (!wasPresented || !wasFindFocused) {
             findState.queryText = selected
-            Self.writeFindPasteboard(selected)
-        } else if !wasPresented, let shared = Self.readFindPasteboard(), !shared.isEmpty {
+            FindPasteboard.write(selected)
+        } else if !wasPresented, let shared = FindPasteboard.read(), !shared.isEmpty {
             findState.queryText = shared
         }
 
@@ -788,7 +788,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
 
     /// Called when the user edits the Find query text.
     func findQueryChanged() {
-        Self.writeFindPasteboard(findState.queryText)
+        FindPasteboard.write(findState.queryText)
         if storage.length > Self.deferredFindThreshold && !findState.queryText.isEmpty {
             scheduleDeferredFindRefresh(jumpToNearest: true)
         } else {
@@ -861,7 +861,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let selected = storage.mutableString.substring(with: range)
         findState.queryText = selected
         findState.searchAnchor = range.location
-        Self.writeFindPasteboard(selected)
+        FindPasteboard.write(selected)
         updateFindMatches(jumpToNearest: false)
         if let exact = DocumentSearch.exactMatchIndex(in: findState.matches, selection: range) {
             findState.activeMatchIndex = exact
@@ -928,7 +928,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         _ = editorView
         guard let textView else { return }
 
-        if findState.queryText.isEmpty, let shared = Self.readFindPasteboard(), !shared.isEmpty {
+        if findState.queryText.isEmpty, let shared = FindPasteboard.read(), !shared.isEmpty {
             findState.queryText = shared
         }
         guard !findState.queryText.isEmpty else {
@@ -1026,17 +1026,6 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         } else {
             textView.setFindMatches([], activeIndex: nil)
         }
-    }
-
-    private static func readFindPasteboard() -> String? {
-        NSPasteboard(name: .find).string(forType: .string)
-    }
-
-    private static func writeFindPasteboard(_ string: String) {
-        guard !string.isEmpty else { return }
-        let pasteboard = NSPasteboard(name: .find)
-        pasteboard.clearContents()
-        pasteboard.setString(string, forType: .string)
     }
 
     // MARK: - Matching Bracket Highlight
@@ -1195,7 +1184,7 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         let textView = EditorTextView(frame: NSRect(x: 0, y: 0, width: max(noWrapWidth ?? 0, 600), height: 0),
                                       textContainer: container)
         textView.content = content
-        syntax.view = textView
+        syntax.redisplay = { [weak textView] in textView?.redisplayTextSurfaces() }
         textView.indentation = indent
         textView.minSize = .zero
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -1231,127 +1220,6 @@ final class FileBuffer: NSObject, ObservableObject, NSTextStorageDelegate, NSTex
         editor.showsGutter = editorSettings.lineNumbers
         editor.textWidth = noWrapWidth
         return editor
-    }
-}
-
-/// Colors paragraphs with rendering (display-only) attributes, so the text, selection, marked
-/// text and undo are untouched. The text view passes every fragment its viewport places
-/// (`configureRenderingSurfaceFor`) and they are colored once that layout finishes, so the walk
-/// is bounded by the viewport. `colored` remembers which characters carry current colors; an
-/// edit forgets everything after it, because an opened comment or string can recolor the rest.
-///
-/// TextKit 2 quirks (macOS 27): `renderingAttributesValidator` runs only when a fragment is
-/// created and `invalidateRenderingAttributes` doesn't bring it back. Attributes changed during
-/// layout show on a fragment's first draw but don't redraw one already drawn; changed outside
-/// layout, they do. So a fragment seen before whose colors changed is recolored on the next turn.
-@MainActor
-private final class SyntaxColorer {
-    private struct Span: Equatable {
-        let kind: SyntaxKind
-        let location: Int
-        let length: Int
-    }
-    private final class Applied {
-        let generation: Int
-        let spans: [Span]
-        init(generation: Int, spans: [Span]) {
-            self.generation = generation
-            self.spans = spans
-        }
-    }
-    private var highlighter: SyntaxHighlighter?
-    private weak var manager: NSTextLayoutManager?
-    private weak var storage: NSTextStorage?
-    weak var view: NSTextView?
-    private var colored = IndexSet()
-    private var placed: [NSTextLayoutFragment] = []
-    private let applied = NSMapTable<NSTextLayoutFragment, Applied>.weakToStrongObjects()
-    /// Bumped when the palette or language changes, so equal spans still recolor.
-    private var generation = 0
-    var palette: [SyntaxKind: NSColor] = SyntaxColors.defaultPalette
-
-    func attach(_ manager: NSTextLayoutManager, storage: NSTextStorage) {
-        self.manager = manager
-        self.storage = storage
-    }
-
-    func setLanguage(_ language: SyntaxLanguage?, registry: SyntaxRegistry) {
-        highlighter = language.map { SyntaxHighlighter(language: $0, registry: registry) }
-        recolorAll()
-    }
-
-    func recolorAll() {
-        generation += 1
-        colored = IndexSet()
-        manager?.textViewportLayoutController.layoutViewport()
-    }
-
-    /// Called while the storage processes an edit; the viewport layout that follows recolors.
-    func edited(at location: Int) {
-        highlighter?.edited(at: location)
-        // From the character before the edit too: a deletion at the end of the text leaves
-        // nothing after `location`, and its shortened line would otherwise look colored.
-        let from = max(0, location - 1)
-        if let last = colored.last, last >= from { colored.remove(integersIn: from...last) }
-    }
-
-    func placed(_ fragment: NSTextLayoutFragment) {
-        placed.append(fragment)
-    }
-
-    /// After the viewport's layout: colors the fragments it placed that aren't current.
-    func colorPlaced() {
-        let fragments = placed
-        placed = []
-        guard let manager, let storage else { return }
-        var redraw = false
-        for fragment in fragments {
-            guard let content = manager.textContentManager else { return }
-            let range = fragment.rangeInElement
-            let start = manager.offset(of: range.location)
-            let end = start + content.offset(from: range.location, to: range.endLocation)
-            guard end > start, end <= storage.length, !colored.contains(integersIn: start..<end) else { continue }
-            colored.insert(integersIn: start..<end)
-            let tokens = highlighter?.highlight(storage.mutableString, range: NSRange(location: start, length: end - start)).tokens ?? []
-            let spans = tokens.map { Span(kind: $0.kind, location: $0.range.location - start, length: $0.range.length) }
-            let previous = applied.object(forKey: fragment)
-            if let previous, previous.generation == generation, previous.spans == spans { continue }
-            applied.setObject(Applied(generation: generation, spans: spans), forKey: fragment)
-            apply(spans, to: fragment, in: manager)
-            redraw = redraw || previous != nil
-        }
-        // A new fragment draws after this layout anyway.
-        if redraw { view?.redisplayTextSurfaces() }
-    }
-
-    private func apply(_ spans: [Span], to fragment: NSTextLayoutFragment, in manager: NSTextLayoutManager) {
-        guard let content = manager.textContentManager else { return }
-        let range = fragment.rangeInElement
-        manager.removeRenderingAttribute(.foregroundColor, for: range)
-        for span in spans {
-            guard let a = content.location(range.location, offsetBy: span.location),
-                  let b = content.location(a, offsetBy: span.length),
-                  let textRange = NSTextRange(location: a, end: b) else { continue }
-            manager.addRenderingAttribute(.foregroundColor, value: palette[span.kind] ?? span.kind.defaultColor, for: textRange)
-        }
-    }
-}
-
-extension SyntaxKind {
-    /// Dynamic system colors, so a light/dark switch recolors without rescanning.
-    /// Used when the active theme has no matching color.
-    var defaultColor: NSColor {
-        switch root {
-        case .comment: .paneSecondaryLabel
-        case .string: .systemRed
-        case .keyword: .systemPurple
-        case .number: .systemBlue
-        case .type: .systemTeal
-        case .attribute: .systemOrange
-        case .diffInserted: .systemGreen
-        case .diffDeleted: .systemRed
-        default: .textColor
-        }
     }
 }
 

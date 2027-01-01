@@ -195,6 +195,7 @@ struct IPadTerminalHistoryPane: View {
     @EnvironmentObject private var model: IPadModel
     @EnvironmentObject private var hosts: HostsModel
     let history: TerminalHistory
+    @StateObject private var find = TextFindController()
 
     private var matchingHost: ExecutionHostProfile? {
         history.hostID.flatMap { id in hosts.list.hosts.first { $0.id == id } }
@@ -249,8 +250,10 @@ struct IPadTerminalHistoryPane: View {
                                        description: Text("This terminal closed without saved output."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                TerminalHistoryOutputView(text: history.output)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                FindPane(find, title: "Find in Terminal") {
+                    TerminalHistoryOutputView(text: history.output, find: find)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
     }
@@ -258,9 +261,14 @@ struct IPadTerminalHistoryPane: View {
 
 private struct TerminalHistoryOutputView: UIViewRepresentable {
     let text: String
+    let find: TextFindController
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeCoordinator() -> Coordinator { Coordinator(find) }
+
+    func makeUIView(context: Context) -> FindTextView {
+        let view = FindTextView(usingTextLayoutManager: true)
+        view.delegate = context.coordinator
+        find.attach(view)
         view.isEditable = false
         view.isSelectable = true
         view.backgroundColor = .clear
@@ -271,8 +279,14 @@ private struct TerminalHistoryOutputView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: FindTextView, context: Context) {
         if view.text != text { view.text = text }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        let find: TextFindController
+        init(_ find: TextFindController) { self.find = find }
+        func textViewDidChangeSelection(_ textView: UITextView) { find.selectionDidChange() }
     }
 }
 

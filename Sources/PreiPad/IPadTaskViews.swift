@@ -39,6 +39,7 @@ struct IPadTaskView: View {
     @EnvironmentObject private var hosts: HostsModel
     let entryID: SmartEntry.ID
     let inPopup: Bool
+    @StateObject private var find = TextFindController()
 
     var body: some View {
         Group {
@@ -73,7 +74,7 @@ struct IPadTaskView: View {
                         .padding(.vertical, 6)
                     }
                     Divider()
-                    output(run)
+                    FindPane(find, title: "Find in Output") { output(run) }
                     let found = model.problems.problems(for: run.id)
                     if !found.isEmpty {
                         Divider()
@@ -169,6 +170,7 @@ struct IPadTaskView: View {
                 return FileManager.default.fileExists(atPath: url.path) ? url : nil
             }()
             TaskOutputText(
+                find: find,
                 text: OutputLinkDetector.stripANSI(output?.text ?? ""),
                 detectLink: { line in
                     OutputLinkDetector.detect(in: line, workingDirectory: run.workingDirectory,
@@ -214,7 +216,7 @@ struct IPadTaskView: View {
                         model.openTaskProblem(problem)
                     } label: {
                         HStack(spacing: 4) {
-                            Label(problem.fileURL.lastPathComponent + ":" + problem.locationLabel, systemImage: problem.severity.symbol)
+                            Label(problem.fileURL.lastPathComponent + ":" + problem.locationLabel, systemImage: problem.severity.symbolName)
                                 .font(.system(.caption, design: .monospaced))
                                 .labelStyle(SeverityLabelStyle(severity: problem.severity))
                             if problem.isStale {
@@ -296,7 +298,7 @@ struct IPadProblemsView: View {
                                 model.openTaskProblem(problem)
                             } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                    Image(systemName: problem.severity.symbol)
+                                    Image(systemName: problem.severity.symbolName)
                                         .foregroundStyle(problem.severity.color)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(problem.message.isEmpty ? problem.rawLine : problem.message)
@@ -365,28 +367,11 @@ private struct SeverityLabelStyle: LabelStyle {
     }
 }
 
-extension TaskProblem.Severity {
-    var symbol: String {
-        switch self {
-        case .error: "xmark.circle.fill"
-        case .warning: "exclamationmark.triangle.fill"
-        default: "info.circle"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .error: .red
-        case .warning: .orange
-        default: .secondary
-        }
-    }
-}
-
 /// Read-only, selectable monospaced output that follows new text while scrolled to the end.
 /// Tapping a line opens any `path:line` location in it, and the native edit menu adds task
 /// actions (Open location, Stop/Rerun Task, Show Problems) alongside Copy and Select All.
 private struct TaskOutputText: UIViewRepresentable {
+    let find: TextFindController
     let text: String
     let detectLink: (String) -> DetectedOutputLink?
     let onOpenLink: (DetectedOutputLink, String) -> Void
@@ -400,8 +385,9 @@ private struct TaskOutputText: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> FindTextView {
+        let view = FindTextView(usingTextLayoutManager: true)
+        find.attach(view)
         view.isEditable = false
         view.isSelectable = true
         view.delegate = context.coordinator
@@ -417,7 +403,8 @@ private struct TaskOutputText: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: FindTextView, context: Context) {
+        context.coordinator.find = find
         context.coordinator.detectLink = detectLink
         context.coordinator.onOpenLink = onOpenLink
         context.coordinator.isRunning = isRunning
@@ -429,7 +416,12 @@ private struct TaskOutputText: UIViewRepresentable {
         context.coordinator.onEditTasks = onEditTasks
         guard view.text != text else { return }
         let atEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 24
+        let selection = view.selectedRange
         view.text = text
+        // New output goes at the end, so the match or text selected stays where it was.
+        if selection.length > 0, NSMaxRange(selection) <= view.textStorage.length { view.selectedRange = selection }
+        // After this update, which mustn't change the find bar's state.
+        DispatchQueue.main.async { [find] in find.textDidChange() }
         if atEnd, !text.isEmpty {
             view.layoutIfNeeded()
             view.scrollRangeToVisible(NSRange(location: (text as NSString).length - 1, length: 1))
@@ -437,6 +429,7 @@ private struct TaskOutputText: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, UITextViewDelegate {
+        weak var find: TextFindController?
         var detectLink: (String) -> DetectedOutputLink? = { _ in nil }
         var onOpenLink: (DetectedOutputLink, String) -> Void = { _, _ in }
         var isRunning = false
@@ -458,6 +451,8 @@ private struct TaskOutputText: UIViewRepresentable {
                 onOpenLink(link, line)
             }
         }
+
+        func textViewDidChangeSelection(_ textView: UITextView) { find?.selectionDidChange() }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
@@ -562,7 +557,7 @@ struct IPadTaskPromptModifier: ViewModifier {
                isPresented: Binding(get: { model.staleDiagnosticPrompt != nil }, set: { if !$0 { model.staleDiagnosticPrompt = nil } }),
                presenting: model.staleDiagnosticPrompt) { prompt in
             Button("Open at Line \(prompt.line)") {
-                model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, placement: prompt.placement)
+                model.openProblem(prompt.fileURL, line: prompt.line, column: prompt.column, showsProblems: true, placement: prompt.placement)
             }
             Button("Cancel", role: .cancel) {}
         } message: { prompt in

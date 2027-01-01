@@ -76,13 +76,20 @@ final class IPadModel: ObservableObject {
                 historyViewState.reset()
             }
             if oldValue.shownEntries != area.shownEntries { noteChatActivity() }
+            if let id = focusedTerminalID, terminals.session(id)?.starting == nil { lastTerminalID = id }
         }
     }
     weak var workspaces: ProjectWorkspaces<IPadModel>?
     /// Files, folders and utilities opened in this project, most recent first: the sidebar's
     /// dynamic entries.
     @Published var recent = RecentFiles() { didSet { saveLayout() } }
-    @Published private(set) var settings: ResolvedSettings { didSet { noteChatActivity() } }
+    @Published private(set) var settings: ResolvedSettings {
+        didSet {
+            commandRegistry = Self.commandRegistry(settings)
+            for terminal in hostTerminals.values { terminal.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta) }
+            noteChatActivity()
+        }
+    }
     /// Its own object, so opening it doesn't redraw the window while the dropdown animates.
     let commandPalette = CommandPaletteState()
     let settingsNavigation = AgentSettingsNavigation()
@@ -100,6 +107,16 @@ final class IPadModel: ObservableObject {
     /// The project being pointed at a newly chosen folder, nil when adding a new one.
     var reconnectingProject: Identity<Workspace>?
     @Published var previews: Set<URL> = []
+    /// What Find in Page searches in each shown pane and popup.
+    @Published private(set) var findControllers: [SmartEntry.ID: any FindBarController] = [:]
+
+    func registerFind(_ controller: any FindBarController, for id: SmartEntry.ID) { findControllers[id] = controller }
+
+    /// The same entry's next view may have registered already.
+    func unregisterFind(_ controller: any FindBarController, for id: SmartEntry.ID) {
+        if findControllers[id] === controller { findControllers[id] = nil }
+    }
+
     /// Entries that show a host's version of their file, and how.
     @Published var hostModes: [SmartEntry.ID: FileViewMode] = [:]
 
@@ -232,6 +249,9 @@ final class IPadModel: ObservableObject {
     /// Made when first shown.
     var hostTerminals: [SmartEntry.ID: IPadTerminal] = [:]
     var suspendedTerminals: [SmartEntry.ID] = []
+    var lastTerminalID: SmartEntry.ID?
+    /// Where Show Terminal was used from, to go back to when it's used again.
+    var showTerminalReturn: (entry: SmartEntry.ID, responder: UIView?)?
 
     // MARK: Run location
 
@@ -541,7 +561,30 @@ final class IPadModel: ObservableObject {
         emptyPanePins = ResolvedSettings(workspace: layer).stringArray(for: .emptyPanePinnedFolders)
     }
 
-    let commands = CommandRegistry()
+    private var commandRegistry: CommandRegistry
+    /// Settings is recording a shortcut, so no command takes the keys.
+    @Published var isRecordingShortcut = false
+
+    private static func commandRegistry(_ settings: ResolvedSettings) -> CommandRegistry {
+        CommandRegistry(overrides: settings.global.values[KeyboardShortcutsSections.settingKey], commands: shortcutCommands)
+    }
+
+    /// The shortcuts in effect for the focused pane or popup.
+    var commands: CommandRegistry {
+        if isRecordingShortcut { return CommandRegistry(commands: []) }
+        let kind = area.activeEntry.flatMap(entry(id:))?.kind
+        // A closed terminal's transcript, or one that couldn't be opened, has no screen to clear, so its keys stay global.
+        let focus = kind == .terminal && focusedTerminalID == nil ? nil : KeyContext.focusScope(for: kind)
+        return commandRegistry.with(context: KeyContext(focus: focus, pane: KeyContext.paneScope(for: kind)))
+    }
+
+    /// What the menu bar shows now, to notice when it changes.
+    var menuShortcuts: [String?] {
+        let commands = commands
+        return [commands.binding(forKey: "cmd+n", in: commands.context)?.command.rawValue, isRecordingShortcut ? "recording" : nil]
+            + Self.shortcutCommands.map { commands.menuBinding($0)?.key }
+    }
+
     let guide = GuideLibrary()
     let cards = CardPresenter()
     @Published var canvasFrame = CGRect.zero { didSet { cards.canvasChanged(to: canvasFrame) } }
@@ -571,7 +614,9 @@ final class IPadModel: ObservableObject {
     init(projects: IPadProjects, layoutsFolder: URL = .applicationSupportDirectory.appending(path: "Layouts")) {
         self.projects = projects
         self.layoutsFolder = layoutsFolder
-        settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
+        let settings = ResolvedSettings(global: SettingsFile.load(url: SettingsFile.globalURL(), kind: .global))
+        self.settings = settings
+        commandRegistry = Self.commandRegistry(settings)
         cards.entry = { [weak self] in self?.entry(id: $0) }
         cards.row = { [weak self] in self?.sidebarFrame($0) }
         plan.host = self
@@ -634,7 +679,7 @@ final class IPadModel: ObservableObject {
     // MARK: Projects
 
     @Published private(set) var revision = 0
-    @Published var searchTarget: (url: URL, match: SearchMatch)?
+    @Published var searchTarget: (url: URL, match: SearchMatch, showsProblems: Bool)?
     @Published var query = SearchQuery()
     private var reads: [URL: UUID] = [:]
 
@@ -955,8 +1000,9 @@ final class IPadModel: ObservableObject {
         openFolder(pre)
     }
 
-    func showProblems() {
-        openFromView(.problems(count: problems.totalCount))
+    func showProblems(asPopup: Bool? = nil) {
+        let entry = SmartEntry.problems(count: problems.totalCount)
+        if let asPopup { open(entry, asPopup: asPopup) } else { openFromView(entry) }
     }
 
     func showCommitHistory(filePath: String? = nil) {
@@ -1093,7 +1139,7 @@ final class IPadModel: ObservableObject {
               asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
         if workspaces?.route(entry.id) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
-            guard let host = runHost else { showTerminalOptions(); return }
+            guard let host = runHost else { showTerminalOptions(asPopup: asPopup); return }
             let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
             newHostTerminal(on: host, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
@@ -1208,7 +1254,7 @@ final class IPadModel: ObservableObject {
     func showPopup(_ entry: SmartEntry, fromSidebar: Bool = false, sourceEntryID: SmartEntry.ID? = nil) {
         if workspaces?.route(entry.id, perform: { owner, item in owner.showPopup(item) }) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
-            guard let host = runHost else { showTerminalOptions(); return }
+            guard let host = runHost else { showTerminalOptions(asPopup: true); return }
             newHostTerminal(on: host, asPopup: true, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
@@ -1590,14 +1636,20 @@ final class IPadModel: ObservableObject {
     /// Window commands the iPad offers, with the Mac's titles and shortcuts.
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
-        .resetSplitSizes, .newChat, .newTerminalWithOptions, .findInFiles, .showHistory, .nextUnread, .settings, .userGuide
+        .resetSplitSizes, .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .clearTerminal, .clearTerminalScrollback,
+        .newFile, .newFolder, .openFolder, .closeOtherPanes, .showProblems,
+        .find, .findAndReplace, .findInFiles, .findNext, .findPrevious, .findSelection, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
+
+    /// The commands that can have a shortcut here, and where one can apply.
+    static let shortcutCommands = menuCommands + [.unifiedInput]
+    static let shortcutScopes = KeyScope.allCases.filter { $0 != .inputBox && $0 != .sidebar }
 
     func available(_ command: EditorCommand) -> Bool {
         let layout = area.layout
         switch command {
         case .home: return workspace == nil
-        case .settings, .unifiedInput, .userGuide: return true
+        case .settings, .unifiedInput, .userGuide, .openFolder: return true
         case .togglePreview:
             if let file = area.activeEntry.flatMap({ SmartEntry.HostFile($0) }) { return canPreviewText(URL(filePath: file.path)) }
             return activeURL.map { canPreview($0) } ?? false
@@ -1605,20 +1657,26 @@ final class IPadModel: ObservableObject {
             guard let id = area.activeEntry, let url = entry(id: id)?.url else { return false }
             return buffers[url]?.isEdited == true && buffers[url]?.canWrite == true
         case .close: return area.popup != nil || layout.focusedPane.map { !layout.isBlank($0) || layout.slots.count > 1 } == true
-        case .closeSplit: return layout.focusedPane != nil && layout.slots.count > 1
+        case .closeSplit, .closeOtherPanes: return layout.focusedPane != nil && layout.slots.count > 1
         case .expandPopup: return area.popup != nil && !area.isLaunchingPopup
         case .splitRight, .splitLeft, .splitAbove, .splitBelow: return workspace != nil
         case .resetSplitSizes: return !layout.splitFractions.isEmpty
-        case .newChat, .newTerminalWithOptions, .findInFiles, .showHistory: return workspace != nil
+        case .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory,
+             .newFile, .newFolder, .showProblems: return workspace != nil
+        case .clearTerminal, .clearTerminalScrollback: return focusedTerminalID != nil
+        case .find, .findNext, .findPrevious: return activeFind != nil
+        case .findAndReplace: return activeFind?.supportsReplace == true
+        case .findSelection: return activeFind?.supportsUseSelectionForFind == true
         case .nextUnread: return nextUnreadEntry != nil
         default: return plan.commandContext.allows(command)
         }
     }
 
-    func perform(_ command: EditorCommand) {
+    /// `asPopup` is the placement a shortcut asks for; nil uses the default.
+    func perform(_ command: EditorCommand, asPopup: Bool? = nil) {
         guard available(command) else { return }
         switch command {
-        case .home: open(.home(pinned: true))
+        case .home: open(.home(pinned: true), asPopup: asPopup)
         case .togglePreview:
             if let id = area.activeEntry, let file = SmartEntry.HostFile(id) {
                 hostModes[id] = (hostModes[id] ?? file.defaultMode) == .hostPreview ? .hostFile : .hostPreview
@@ -1631,6 +1689,7 @@ final class IPadModel: ObservableObject {
             if area.popup != nil { closePopup() } else if let pane = area.layout.focusedPane { requestClose(pane) }
         case .closeSplit:
             if let pane = area.layout.focusedPane { requestClose(pane, collapseSlot: true) }
+        case .closeOtherPanes: closeOtherPanes()
         case .expandPopup: expandPopup()
         case .splitRight: split(.right)
         case .splitLeft: split(.left)
@@ -1639,15 +1698,30 @@ final class IPadModel: ObservableObject {
         case .resetSplitSizes:
             withAnimation(reduceMotion ? nil : Motion.spring) { area.resetAllSplitFractions() }
         case .unifiedInput: commandPalette.open()
-        case .newChat: newChat()
+        case .newChat:
+            if let asPopup { open(addChat().entry, asPopup: asPopup) } else { newChat() }
+        case .newTerminal: newTerminal(asPopup: asPopup)
         case .newTerminalWithOptions: showTerminalOptions()
-        case .findInFiles: open(.find())
-        case .showHistory: showHistory()
-        case .settings: open(.settings())
-        case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry) }
+        case .showTerminal: showTerminal(asPopup: asPopup)
+        case .clearTerminal: if let id = focusedTerminalID { clearTerminalScreen(id) }
+        case .clearTerminalScrollback: if let id = focusedTerminalID { clearTerminalScrollback(id) }
+        case .newFile: if let folder = newItemFolder { begin(.file, at: folder, asPopup: asPopup) }
+        case .newFolder: if let folder = newItemFolder { begin(.folder, at: folder) }
+        case .openFolder: beginChoosingFolder()
+        case .showProblems: showProblems(asPopup: asPopup)
+        case .find: activeFind?.presentFind(query: nil)
+        case .findAndReplace: (activeFind as? TextFindController)?.presentReplace()
+        case .findNext: activeFind?.findNext()
+        case .findPrevious: activeFind?.findPrevious()
+        case .findSelection: activeFind?.useSelectionForFind()
+        case .findInFiles: open(.find(), asPopup: asPopup)
+        case .showHistory: showHistory(asPopup: asPopup)
+        case .settings: open(.settings(), asPopup: asPopup)
+        case .nextUnread: if let nextUnreadEntry { open(nextUnreadEntry, asPopup: asPopup) }
         case .userGuide:
             guide.filter = ""
-            open(.userGuide)
+            open(.userGuide, asPopup: asPopup)
+        case .showPlan where asPopup != nil: open(.plan(for: plan.document), asPopup: asPopup)
         default: plan.perform(command)
         }
     }
@@ -1779,10 +1853,20 @@ final class IPadModel: ObservableObject {
 
     @Published var fileAction: ProjectFileAction?
     var actionURL: URL?
+    /// The placement a New File shortcut asks for; nil uses the default.
+    private var actionAsPopup: Bool?
     @Published var actionName = ""
 
-    func begin(_ action: ProjectFileAction, at url: URL) {
+    /// Where New File and New Folder create: the focused folder, beside the focused file, or in the project's folder.
+    private var newItemFolder: URL? {
+        guard let root = workspace?.root else { return nil }
+        guard let entry = area.activeEntry.flatMap(entry(id:)), let url = entry.url, canMutateFileItem(url) else { return root }
+        return entry.kind.showsExplorer ? url : entry.kind == .file ? url.deletingLastPathComponent() : root
+    }
+
+    func begin(_ action: ProjectFileAction, at url: URL, asPopup: Bool? = nil) {
         actionURL = url
+        actionAsPopup = asPopup
         actionName = action == .rename ? url.lastPathComponent : ""
         if action == .duplicate { apply(action) }
         else { fileAction = action }
@@ -1790,7 +1874,7 @@ final class IPadModel: ObservableObject {
 
     func apply(_ action: ProjectFileAction) {
         guard let url = actionURL, let workspace else { return }
-        let name = actionName
+        let name = actionName, asPopup = actionAsPopup
         if action == .trash, buffers.contains(where: { DiskChanges.url($0.key, isAtOrUnder: url) && $0.value.isEdited }) {
             message = "Save your edits before moving this item to the Trash."
             return
@@ -1819,7 +1903,10 @@ final class IPadModel: ObservableObject {
                     }
                 }
                 refreshContents()
-                if action == .file { openFromView(entry(for: destination, isDirectory: false)) }
+                if action == .file {
+                    let entry = entry(for: destination, isDirectory: false)
+                    if let asPopup { open(entry, asPopup: asPopup) } else { openFromView(entry) }
+                }
             } catch { message = error.localizedDescription }
         }
     }

@@ -11,7 +11,7 @@ struct IPadChat: View {
     @ObservedObject private var hostSkills = HostSkillStore.shared
     @Environment(CardWindow.self) private var window
     let id: String
-    @State private var expanded: Set<UUID> = []
+    @StateObject private var navigator = ChatNavigator()
     @State private var choosingModel = false
     @State private var slashIndex = 0
     @State private var slashDismissed = false
@@ -29,7 +29,8 @@ struct IPadChat: View {
         if let session = model.chats.session(id) {
             let host = model.chatHost(session)
             VStack(spacing: 0) {
-                transcript(session, host: host)
+                FindPane(navigator, title: "Find in Chat") { transcript(session, host: host) }
+                    .onAppear { navigator.messages = { [weak model = model, id] in model?.chats.session(id)?.messages ?? [] } }
                 Divider()
                 if let host {
                     composer(session, host)
@@ -54,11 +55,11 @@ struct IPadChat: View {
 
     private func transcript(_ session: ChatSession, host: ExecutionHostProfile?) -> some View {
         ScrollViewReader { proxy in
-            following(session, proxy, ScrollView {
+            following(session, proxy, searchable(session, ScrollView {
                 transcriptContent(session, host: host)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
-            })
+            }))
             .overlay(alignment: .bottom) {
                 if !isFollowing {
                     ChatJumpToLatestButton(isWaiting: !session.run.pendingApprovals.isEmpty || !session.run.pendingUserInputs.isEmpty,
@@ -68,8 +69,43 @@ struct IPadChat: View {
                     }
                 }
             }
+            .environment(\.chatFindHighlight, navigator.highlight)
+            .onChange(of: navigator.findScrollRequest) { scrollToMatch(session, proxy) }
             .environment(\.openURL, OpenURLAction { model.openChatLink($0, in: id) ? .handled : .systemAction })
         }
+    }
+
+    private func scrollToMatch(_ session: ChatSession, _ proxy: ScrollViewProxy) {
+        guard let target = navigator.activeMatchMessage else { return }
+        if isFollowing { seenCount = conversationCount(session) }
+        isFollowing = false
+        // A match inside collapsed tool calls opens the group first.
+        if let item = ChatTranscript.items(session.messages).first(where: { $0.messageIDs.contains(target) }), case .activity = item {
+            navigator.expandedGroups.insert(item.id)
+        }
+        // Lines up the match's place in its message with the same place in the view, so it's on
+        // screen even in a reply taller than the pane.
+        let anchor = UnitPoint(x: 0, y: navigator.activeMatchFraction)
+        DispatchQueue.main.async {
+            proxy.scrollTo(target, anchor: anchor)
+            DispatchQueue.main.async { proxy.scrollTo(target, anchor: anchor) }
+        }
+    }
+
+    private func searchable(_ session: ChatSession, _ transcript: some View) -> some View {
+        transcript
+            .onChange(of: session.messages.last?.text.count) { refreshFind() }
+            .onChange(of: session.messages.count) { refreshFind() }
+            // Typing in Find looks from the first message in view.
+            .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.01) { visible in
+                let shown = Set(visible)
+                navigator.topItemID = session.messages.first { shown.contains($0.id) }?.id
+            }
+    }
+
+    /// Keeps the matches current while a reply streams, without moving the view.
+    private func refreshFind() {
+        if navigator.findState.isPresented { navigator.updateFindMatches(jumpToNearest: false) }
     }
 
     private func transcriptContent(_ session: ChatSession, host: ExecutionHostProfile?) -> some View {
@@ -77,7 +113,7 @@ struct IPadChat: View {
             if session.messages.isEmpty {
                 emptyState(session, host: host)
             }
-            chatTranscript(session, expanded: $expanded) { IPadChatText(content: .plain($0)) } reply: {
+            chatTranscript(session, expanded: $navigator.expandedGroups) { IPadChatText(content: .plain($0)) } reply: {
                 IPadChatReply(text: $0)
             } images: { message in
                 messageImages(message)
@@ -117,6 +153,7 @@ struct IPadChat: View {
             }
             Color.clear.frame(height: 1).id("bottom")
         }
+        .scrollTargetLayout()
     }
 
     /// Keeps the end in view as output arrives, unless the person has scrolled up.
@@ -477,7 +514,7 @@ struct IPadChat: View {
                     Image(systemName: "stop.circle.fill").font(.title2)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(window.isHidden ? nil : KeyboardShortcut(".", modifiers: .command))
+                .keyboardShortcut(window.isHidden || model.isRecordingShortcut ? nil : KeyboardShortcut(".", modifiers: .command))
                 .accessibilityLabel("Stop")
             }
             Button {

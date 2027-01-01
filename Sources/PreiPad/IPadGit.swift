@@ -354,7 +354,7 @@ extension IPadModel: GitChangesModel {
         intelligenceProvider.availability()
     }
 
-    var commitShortcutEnabled: Bool { true }
+    var commitShortcutEnabled: Bool { !isRecordingShortcut }
     var canGenerateCommitMessages: Bool { intelligenceAvailability.isAvailable }
     var autoGenerateCommitMessageEnabled: Bool {
         settings.bool(for: .intelligenceEnabled)

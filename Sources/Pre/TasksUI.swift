@@ -963,7 +963,7 @@ extension WorkspaceWindowModel {
             guard showsProblems else { return }
             let gutter = targetBuffer.editorView.gutter
             gutter.problems = self.problems.all.filter { $0.fileURL == canonical }
-            gutter.showProblemsWhenSettled(atLine: line)
+            gutter.showProblemsWhenSettled(atLine: line, column: column ?? 1)
         }
     }
 

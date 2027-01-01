@@ -172,6 +172,8 @@ To show, hide or reorder the empty pane's tiles and set how many columns they us
 
 The iPad remembers each project's panes and recent entries for itself, separately from the Mac and outside the project folder, and restores them when you reopen the project. Unsaved edits stay in their window when you switch files or windows. If you close a window with unsaved file edits, choose **Cancel** to go back and save or **Discard Changes** to close it and discard unsaved file edits in every workspace in that window. Press **⌘S** to save the focused file.
 
+With a hardware keyboard, **⌥⌘N** (or **⌘N** in a file) creates a file and **⇧⌘N** a folder, in the focused folder or beside the focused file. **⇧⌘O** opens a folder, **⌥⌘W** closes the other panes and **⇧⌘M** shows Problems.
+
 Pre won't overwrite something it didn't read:
 
 - If a file changed elsewhere since you opened it, saving asks whether to replace it with your version or discard your changes and reload.

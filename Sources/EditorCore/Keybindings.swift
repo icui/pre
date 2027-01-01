@@ -47,6 +47,16 @@ public struct KeyContext: Equatable, Hashable, Sendable {
     /// 0 for the most specific scope that applies; nil when `scope` doesn't apply here.
     public func rank(_ scope: KeyScope) -> Int? { scopes.firstIndex(of: scope) }
 
+    /// The focus scope for keys used anywhere inside a focused chat, file or terminal.
+    public static func focusScope(for kind: SmartEntry.Kind?) -> KeyScope? {
+        switch kind {
+        case .chat: .chat
+        case .file: .editor
+        case .terminal: .terminal
+        default: nil
+        }
+    }
+
     /// The pane scope for a focused entry kind, if it has one.
     public static func paneScope(for kind: SmartEntry.Kind?) -> KeyScope? {
         switch kind {

@@ -16,7 +16,9 @@ import PreGit
 /// One host shell on iPad: the shared session (`RemoteTerminal`) and SwiftTerm's view, which
 /// keeps its scrollback while it moves between panes and popups.
 @MainActor
-final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
+final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate, TerminalFindSource {
+    let findState = EditorFindState()
+    var findRefresh: Task<Void, Never>?
     let remote: RemoteTerminal
     let view: IPadTerminalView
     let started = Date()
@@ -55,6 +57,7 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
             view.feed(byteArray: ArraySlice(data))
             isFeeding = false
             isReplaying = false
+            scheduleFindRefresh()
         }
         remote.onReplay = { [weak self] columns, rows, body in
             guard let self else { return body() }
@@ -73,6 +76,22 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
             self?.view.getTerminal().clearScrollback()
         }
     }
+
+    // MARK: Find in Page (`TerminalFindSource`)
+
+    var terminalSelection: String? { view.getSelection().flatMap { $0.isEmpty ? nil : $0 } }
+
+    func selectTerminalMatch(_ pattern: String, options: DocumentSearchOptions, forward: Bool) -> Bool {
+        forward ? view.findNext(pattern, options: SearchOptions(options)) : view.findPrevious(pattern, options: SearchOptions(options))
+    }
+
+    func terminalMatches(_ pattern: String, options: DocumentSearchOptions, limit: Int) -> (index: Int, total: Int) {
+        view.searchMatchSummary(pattern, options: SearchOptions(options), limit: limit)
+    }
+
+    func clearTerminalSearch() { view.clearSearch() }
+    func invalidateTerminalSearch() { view.invalidateSearchCache() }
+    func focusTerminal() { view.focusWithHardwareKeyboard() }
 
     func send(source: TerminalView, data: ArraySlice<UInt8>) {
         // While output is fed in, this is the emulator answering a query in it. The answer to an
@@ -104,6 +123,12 @@ final class IPadTerminal: NSObject, @preconcurrency TerminalViewDelegate {
     func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 }
 
+private extension SwiftTerm.SearchOptions {
+    init(_ options: DocumentSearchOptions) {
+        self.init(caseSensitive: options.isCaseSensitive, regex: options.isRegex, wholeWord: options.isWholeWord)
+    }
+}
+
 /// SwiftTerm's view in the system's colors, taking the keyboard when it's shown.
 final class IPadTerminalView: TerminalView {
     var onFirstShown: (() -> Void)?
@@ -112,6 +137,7 @@ final class IPadTerminalView: TerminalView {
     private var lastPoint: CGPoint?
     var pathLinkAtLastPoint: HostPathLink? { lastPoint.flatMap { pathLink(at: $0) } }
     private var touchAccessory: UIView?
+    private var wantsFocus = false
     private var keyboardObservers: Set<AnyCancellable> = []
 
     // Keep the iPadOS input assistant / shortcut bar off alongside SwiftTerm's own
@@ -180,6 +206,22 @@ final class IPadTerminalView: TerminalView {
         if isFirstResponder { reloadInputViews() }
     }
 
+    /// Takes the keyboard now, or once a pane or popup shows the view.
+    func focusWhenShown() {
+        wantsFocus = true
+        DispatchQueue.main.async { self.takeWantedFocus() }
+    }
+
+    private func takeWantedFocus() {
+        guard wantsFocus, window != nil, becomeFirstResponder() else { return }
+        wantsFocus = false
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if wantsFocus, window != nil { DispatchQueue.main.async { self.takeWantedFocus() } }
+    }
+
     private func applyAppearance() {
         nativeBackgroundColor = UIColor.paneTerminalBackground.resolvedColor(with: traitCollection)
         nativeForegroundColor = UIColor.paneLabel.resolvedColor(with: traitCollection)
@@ -209,13 +251,15 @@ struct IPadTerminalPane: View {
             let occluded = isOccluded
             VStack(spacing: 0) {
                 HostTerminalBar(terminal.remote)
-                Host(terminal: terminal) { [weak terminal, weak model, entryID] in
-                    guard !occluded, let terminal, let model else { return nil }
-                    return Self.makeMenu(for: terminal, model: model, entryID: entryID)
-                }
-                    .id(ObjectIdentifier(terminal))
+                FindPane(terminal, title: "Find in Terminal") {
+                    Host(terminal: terminal) { [weak terminal, weak model, entryID] in
+                        guard !occluded, let terminal, let model else { return nil }
+                        return Self.makeMenu(for: terminal, model: model, entryID: entryID)
+                    }
                     .padding(.leading, 8)
                     .background(Color(uiColor: .paneTerminalBackground))
+                }
+                .id(ObjectIdentifier(terminal))
             }
         } else if let start = model.terminals.session(entryID)?.starting, let sync = model.hostBranches {
             HostTerminalStartingView(start, sync: sync) {
@@ -353,6 +397,7 @@ extension IPadModel {
     private func connect(_ session: TerminalSession, to remote: RemoteTerminal) -> IPadTerminal {
         let id = session.id
         let terminal = IPadTerminal(remote, title: session.title)
+        terminal.view.optionAsMetaKey = settings.bool(for: .terminalOptionAsMeta)
         terminal.onUserInput = { [weak self] in
             guard let self, let pane = self.area.layout.pane(containing: id) else { return }
             self.commitProvisional(pane)
@@ -391,7 +436,8 @@ extension IPadModel {
 
     // MARK: Opening
 
-    func showTerminalOptions() {
+    /// `asPopup` is the placement asked for before a host had to be chosen; nil uses the default.
+    func showTerminalOptions(asPopup: Bool? = nil) {
         guard let root = workspace?.root, let hosts else { return }
         terminalOptions = TerminalOptionsModel(
             hosts: hosts, hostID: runHost?.id, branch: git?.checkedOutBranch, runsLocally: false,
@@ -408,8 +454,8 @@ extension IPadModel {
                 terminalOptions = nil
                 switch choice {
                 case .local: break
-                case .newOnHost(let host, let branch): newHostTerminal(on: host, branch: branch)
-                case .attach(let record, let connection): openHostTerminal(record, over: connection)
+                case .newOnHost(let host, let branch): newHostTerminal(on: host, branch: branch, asPopup: asPopup)
+                case .attach(let record, let connection): openHostTerminal(record, over: connection, asPopup: asPopup)
                 }
             })
     }
@@ -442,6 +488,46 @@ extension IPadModel {
         newHostTerminal(on: host, directory: record.branch == nil ? remotePath : nil, branch: record.branch)
     }
 
+    /// The terminal in the focused pane or popup, unless it's only a transcript or couldn't be opened.
+    var focusedTerminalID: SmartEntry.ID? {
+        area.activeEntry.flatMap { terminals.session($0) }.flatMap { $0.starting?.failure == nil ? $0.id : nil }
+    }
+
+    /// Esc goes to the shell, as on the Mac, once there is one.
+    var terminalTakesEscape: Bool {
+        focusedTerminalID.flatMap { terminals.session($0) }.map { $0.starting == nil } ?? false
+    }
+
+    /// From a terminal popup the new shell takes its place, as on the Mac.
+    func newTerminal(asPopup: Bool? = nil) {
+        if asPopup == nil, area.popup != nil, let host = runHost { newHostTerminal(on: host) }
+        else { open(.terminalLauncher, asPopup: asPopup) }
+    }
+
+    /// ⌘J, as on the Mac: in a terminal, goes back to where it was shown from; otherwise shows
+    /// the last-used terminal, or opens one.
+    func showTerminal(asPopup: Bool? = nil) {
+        if let focused = focusedTerminalID {
+            guard let back = showTerminalReturn, back.entry != focused, let entry = entry(id: back.entry) else { return }
+            showTerminalReturn = nil
+            if area.popups.contains(where: { $0.entry == back.entry }) { openFromView(entry) } else { open(entry) }
+            DispatchQueue.main.async {
+                if let view = back.responder, view.window != nil { view.becomeFirstResponder() }
+            }
+            return
+        }
+        let from = area.activeEntry.map { ($0, cards.window.canvas?.window?.preFirstResponder) }
+        // One that couldn't be opened only when there's no other.
+        let active = terminals.active, usable = active.filter { $0.starting?.failure == nil }
+        if let target = usable.first(where: { $0.id == lastTerminalID }) ?? usable.last ?? active.last {
+            if let asPopup { open(target.entry, asPopup: asPopup) } else { openFromView(target.entry, replacingSameKind: true) }
+            hostTerminal(target.id)?.view.focusWhenShown()
+        } else {
+            newTerminal(asPopup: asPopup)
+        }
+        showTerminalReturn = from
+    }
+
     func clearTerminalScreen(_ id: SmartEntry.ID) {
         guard let terminal = hostTerminal(id) else { return }
         let emulator = terminal.view.getTerminal()
@@ -452,12 +538,14 @@ extension IPadModel {
             terminal.view.feed(text: "\u{1b}[H\u{1b}[2J")
         }
         terminal.view.setNeedsDisplay()
+        terminal.refreshFindAfterClear()
     }
 
     func clearTerminalScrollback(_ id: SmartEntry.ID) {
         guard let terminal = hostTerminal(id) else { return }
         terminal.view.getTerminal().clearScrollback()
         terminal.view.setNeedsDisplay()
+        terminal.refreshFindAfterClear()
     }
 
     /// Retry in a pane whose terminal couldn't be opened.
@@ -519,13 +607,13 @@ extension IPadModel {
     }
 
     /// Comes back to a shell already running on a host.
-    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection) {
+    func openHostTerminal(_ record: HostTerminalRecord, over connection: HostConnection, asPopup: Bool? = nil) {
         guard let hosts else { return connection.close() }
         updateHostTerminals { $0.add(record, for: $1) }
         let session = terminals.add(host: record)
         connect(session, to: hosts.terminal(record, initial: connection))
-        if area.isLaunchingPopup { openFromView(session.entry) }
-        else { open(session.entry) }
+        if asPopup == nil, area.isLaunchingPopup { openFromView(session.entry) }
+        else { open(session.entry, asPopup: asPopup) }
     }
 
     // MARK: Closing

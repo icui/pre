@@ -43,15 +43,40 @@ struct DiffHunkActions {
     let onDiscard: ((Int) -> Void)?
 }
 
-struct DiffDocumentView: UIViewRepresentable {
+/// A diff with its find bar.
+struct DiffDocumentView: View {
     let document: SplitDiffDocument
     let prefersSplit: Bool
     var hunkActions: DiffHunkActions? = nil
+    @StateObject private var find = SegmentedFindController()
 
-    func makeUIView(context: Context) -> DiffTableView { DiffTableView() }
+    var body: some View {
+        FindPane(find, title: "Find in Diff") {
+            DiffTable(document: document, prefersSplit: prefersSplit, hunkActions: hunkActions, find: find,
+                      highlights: find.highlightRevision, scrollRequest: find.scrollRequest)
+        }
+    }
+}
+
+private struct DiffTable: UIViewRepresentable {
+    let document: SplitDiffDocument
+    let prefersSplit: Bool
+    let hunkActions: DiffHunkActions?
+    let find: SegmentedFindController
+    let highlights: Int
+    let scrollRequest: Int
+
+    func makeUIView(context: Context) -> DiffTableView {
+        let view = DiffTableView()
+        view.find = find
+        view.shownScrollRequest = scrollRequest
+        find.structuredSegments = { [weak view] in view.map { $0.document.findSegments(split: $0.split) } ?? [] }
+        return view
+    }
 
     func updateUIView(_ view: DiffTableView, context: Context) {
         view.update(document: document, prefersSplit: prefersSplit, hunkActions: hunkActions)
+        view.showMatches(highlights: highlights, scrollRequest: scrollRequest)
     }
 }
 
@@ -67,6 +92,7 @@ private enum DiffColors {
     static let addedHighlight = adaptive(.systemGreen.withAlphaComponent(0.26), .systemGreen.withAlphaComponent(0.36))
     static let emptyCell = adaptive(.label.withAlphaComponent(0.03), .label.withAlphaComponent(0.045))
     static let hunkHeader = adaptive(UIColor(red: 0, green: 0.52, blue: 0.62, alpha: 0.08), .systemCyan.withAlphaComponent(0.11))
+    static func match(isActive: Bool) -> UIColor { .findHighlightColor.withAlphaComponent(isActive ? 0.62 : 0.26) }
     static let fileHeader = adaptive(.secondarySystemBackground, .paneInputBackground)
 }
 
@@ -100,6 +126,9 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
     private var menuPoint: CGPoint = .zero
     private var displayLink: CADisplayLink?
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+    weak var find: SegmentedFindController?
+    private var shownHighlights = 0
+    var shownScrollRequest = 0
 
     init() {
         super.init(frame: .zero, style: .plain)
@@ -183,9 +212,61 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
         items = next
         layouts.removeAll()
         reloadData()
+        // Split and Unified search different text. After this update, which mustn't change the find bar's state.
+        DispatchQueue.main.async { [weak find] in
+            if let find, find.findState.isPresented { find.updateFindMatches(jumpToNearest: false) }
+        }
         if let anchor, let row = items.firstIndex(of: anchor) {
             layoutIfNeeded()
             setContentOffset(CGPoint(x: 0, y: rectForRow(at: IndexPath(row: row, section: 0)).minY + delta), animated: false)
+        }
+    }
+
+    // MARK: Find
+
+    func showMatches(highlights: Int, scrollRequest: Int) {
+        if highlights != shownHighlights {
+            shownHighlights = highlights
+            layouts.values.forEach { $0.columns.forEach { $0.setNeedsDisplay() } }
+            let lines = (indexPathsForVisibleRows ?? []).filter { if case .hunk = items[$0.row] { false } else { true } }
+            if !lines.isEmpty { reconfigureRows(at: lines) }
+        }
+        if scrollRequest != shownScrollRequest {
+            shownScrollRequest = scrollRequest
+            // Opening the bar resizes the table first.
+            DispatchQueue.main.async { [weak self] in self?.revealMatch() }
+        }
+    }
+
+    private func revealMatch() {
+        guard let id = find?.activeMatchTarget?.base as? SplitDiffSegmentID else { return }
+        let item: Item
+        switch id {
+        case .preamble(let index): item = .preamble(index)
+        case .fileHeader(let file): item = .file(file)
+        case .hunkHeader(let file, let hunk): item = .header(file: file, hunk: hunk)
+        case .cell(let file, let hunk, _, _), .unifiedHunk(let file, let hunk): item = .hunk(file: file, hunk: hunk)
+        case .top, .bottom: return
+        }
+        layoutIfNeeded()
+        guard let row = items.firstIndex(of: item) else { return }
+        let path = IndexPath(row: row, section: 0)
+        // Rows not laid out yet have estimated heights, so the first jump can land short.
+        for _ in 0..<3 {
+            let frame = rectForRow(at: path)
+            let y = frame.minY + (layout(at: row)?.activeMatchY ?? frame.height / 2)
+            let visible = bounds.inset(by: adjustedContentInset)
+            if y > visible.minY + 30, y < visible.maxY - 30 { return }
+            let top = -adjustedContentInset.top
+            let end = max(top, contentSize.height - bounds.height + adjustedContentInset.bottom)
+            setContentOffset(CGPoint(x: 0, y: min(end, max(top, y - bounds.height * 0.4))), animated: false)
+            layoutIfNeeded()
+        }
+    }
+
+    private func mark(_ text: NSMutableAttributedString, _ id: SplitDiffSegmentID) {
+        for match in find?.matches(in: id) ?? [] where NSMaxRange(match.range) <= text.length {
+            text.addAttribute(.backgroundColor, value: DiffColors.match(isActive: match.isActive), range: match.range)
         }
     }
 
@@ -226,6 +307,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
             text.append(NSAttributedString(string: String(section.header.dropFirst(section.fragmentLength)), attributes: [
                 .font: codeFont, .foregroundColor: UIColor.paneSecondaryLabel
             ]))
+            mark(text, .hunkHeader(file: file, hunk: hunk))
             let omitted = document.files[file].omittedLines(before: hunk).map { "\($0) \($0 == 1 ? "line" : "lines") omitted" }
             cell.configure(header: text, omitted: omitted, hunkIndex: hunk, actions: actions)
             return cell
@@ -243,10 +325,12 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
             let line = document.preamble[index]
             content.textProperties.numberOfLines = 0
             content.textProperties.lineBreakMode = .byCharWrapping
-            content.attributedText = NSAttributedString(string: line.text.isEmpty ? " " : line.text, attributes: [
+            let text = NSMutableAttributedString(string: line.text.isEmpty ? " " : line.text, attributes: [
                 .font: codeFont,
                 .foregroundColor: GitToneColors.color(line.tone).map(UIColor.init) ?? .paneLabel
             ])
+            mark(text, .preamble(index))
+            content.attributedText = text
         case .file(let file):
             let section = document.files[file]
             let text = NSMutableAttributedString(string: section.displayPath ?? "File \(file + 1)", attributes: [
@@ -259,6 +343,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
                     .font: UIFont.preferredFont(forTextStyle: .caption1), .foregroundColor: UIColor.paneSecondaryLabel
                 ]))
             }
+            if section.displayPath != nil { mark(text, .fileHeader(file)) }
             content.attributedText = text
             content.directionalLayoutMargins.top = 18
             content.directionalLayoutMargins.bottom = 6
@@ -271,6 +356,7 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
             text.append(NSAttributedString(string: String(section.header.dropFirst(section.fragmentLength)), attributes: [
                 .font: codeFont, .foregroundColor: UIColor.paneSecondaryLabel
             ]))
+            mark(text, .hunkHeader(file: file, hunk: hunk))
             content.attributedText = text
             content.textProperties.lineBreakMode = .byTruncatingTail
             if let count = document.files[file].omittedLines(before: hunk) {
@@ -510,7 +596,8 @@ final class DiffTableView: UITableView, UITableViewDataSource, UITableViewDelega
     override func selectAll(_ sender: Any?) { selectAllCode() }
 
     override var keyCommands: [UIKeyCommand]? {
-        [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(clearSelection))]
+        // Without a selection, Esc closes the find bar or the popup.
+        selection == nil ? nil : [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(clearSelection))]
     }
 
     @objc private func clearSelection() {
@@ -549,6 +636,11 @@ final class DiffHunkLayout {
             view.align(heights)
         }
     }
+}
+
+extension DiffHunkLayout {
+    /// The middle of the current Find match, from the top of the hunk.
+    var activeMatchY: CGFloat? { columns.lazy.compactMap(\.activeMatchY).first }
 }
 
 final class DiffHunkCell: UITableViewCell {
@@ -712,6 +804,20 @@ final class DiffColumnView: UIView {
         }
     }
 
+    private var findMatches: [(range: NSRange, isActive: Bool)] {
+        owner?.find?.matches(in: bands, file: file, hunk: hunk) ?? []
+    }
+
+    var activeMatchY: CGFloat? {
+        guard let match = findMatches.first(where: \.isActive), let range = textRange(match.range) else { return nil }
+        var y: CGFloat?
+        manager.enumerateTextSegments(in: range, type: .selection, options: [.rangeNotRequired]) { _, rect, _, _ in
+            y = rect.midY + self.bands.top
+            return false
+        }
+        return y
+    }
+
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         let number: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.paneSecondaryLabel]
@@ -753,6 +859,7 @@ final class DiffColumnView: UIView {
             range.location += line.range.location
             fill(range, line.source.kind == .removed ? DiffColors.removedHighlight : DiffColors.addedHighlight)
         }
+        for match in findMatches { fill(match.range, DiffColors.match(isActive: match.isActive)) }
         if let owner, let selection = owner.selection, selection.side == side,
            let range = selection.range(file: file, hunk: hunk, length: bands.column.length), range.length > 0 {
             fill(range, tintColor.withAlphaComponent(0.3))

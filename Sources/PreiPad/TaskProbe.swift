@@ -85,7 +85,7 @@ enum TaskProbe {
             if case .closeRunning(let id, _)? = model.taskPrompt { model.taskPrompt = nil; model.closeEntry(id, confirmed: true) }
         case "link":
             if let current, let problem = model.problems.problems(for: current).first {
-                model.openProblem(problem.fileURL, line: problem.line, column: problem.column, placement: .pane)
+                model.openProblem(problem.fileURL, line: problem.line, column: problem.column, showsProblems: true, placement: .pane)
             }
         case "closePane": model.perform(.close)
         case "closeSplit": model.perform(.closeSplit)
@@ -346,7 +346,7 @@ enum RemoteBuildProbe {
         case "confirm_stale":
             if let p = model.staleDiagnosticPrompt {
                 model.staleDiagnosticPrompt = nil
-                model.openProblem(p.fileURL, line: p.line, column: p.column, placement: p.placement)
+                model.openProblem(p.fileURL, line: p.line, column: p.column, showsProblems: true, placement: p.placement)
             }
         case "rerun": model.rerunTask(SmartEntry.configuredTaskID(label: words.count > 1 ? words[1] : "Check"))
         case "stop": model.stopTask(SmartEntry.configuredTaskID(label: words.count > 1 ? words[1] : "Slow"))

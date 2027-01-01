@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 
 /// One table row per hunk. Code paragraphs occupy only real source rows.
 /// Paragraph spacing accounts for the opposite column's wraps and missing cells.
@@ -119,8 +120,7 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
             if let textRange = manager.textRange(for: range) { manager.addRenderingAttribute(.backgroundColor, value: color, for: textRange) }
         }
         activeMatch = nil
-        var offsets: [SplitDiffSegmentID: Int] = [:]
-        for (i, band) in bands.bands.enumerated() {
+        for band in bands.bands {
             guard let index = band.line else { continue }
             let line = column.lines[index]
             if let highlight = line.source.highlightRange {
@@ -129,21 +129,10 @@ final class DiffCodeView: NSTextView, PopupOccludableView {
                 let color = line.source.kind == .removed ? SplitDiffColors.NS.removedHighlight : SplitDiffColors.NS.addedHighlight
                 mark(range, color)
             }
-            if find.isHighlighting && side != .unified {
-                offsets[.cell(file: file, hunk: hunk, row: i, isRight: side == .new)] = line.range.location
-            }
         }
-        if side == .unified { offsets[.unifiedHunk(file: file, hunk: hunk)] = 0 }
-        if find.isHighlighting {
-            for (i, match) in find.segmentMatches.enumerated() {
-                guard let id = match.id.base as? SplitDiffSegmentID, let offset = offsets[id] else { continue }
-                var range = match.range
-                range.location += offset
-                guard NSMaxRange(range) <= column.length else { continue }
-                let active = i == find.findState.activeMatchIndex
-                if active { activeMatch = range }
-                mark(range, NSColor.findHighlightColor.withAlphaComponent(active ? 0.62 : 0.26))
-            }
+        for match in find.matches(in: bands, file: file, hunk: hunk) {
+            if match.isActive { activeMatch = match.range }
+            mark(match.range, NSColor.findHighlightColor.withAlphaComponent(match.isActive ? 0.62 : 0.26))
         }
         restore()
         redisplayTextSurfaces()
