@@ -44,7 +44,8 @@ struct WorkspaceToolbarFit {
             centeringWidth = min(spare, max(0, (width - bar) / 2 - trailing))
         }
         // With the sidebar hidden, its button and the window controls share this bar.
-        if model.canvasFrame.minX < 100 { room -= 130 }
+        let isSidebarShown = model.canvasFrame.minX >= 100
+        if !isSidebarShown { room -= 130 }
         guard model.workspace != nil else { return }
 
         let activity = model.toolbarActivity
@@ -59,7 +60,8 @@ struct WorkspaceToolbarFit {
         for item in priority where model.showsToolbarItem(item) {
             var needed = Self.iconWidth
             switch item {
-            case .host where model.hostBranches == nil, .branch where model.git == nil,
+            // The sidebar's bar has the branch while it shows.
+            case .host where model.hostBranches == nil, .branch where model.git == nil || isSidebarShown,
                  .changes where model.git == nil && model.gitRepositoryError == nil,
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
@@ -193,6 +195,23 @@ struct WorkspaceToolbar: ToolbarContent {
 
     private func control(_ item: TitlebarItem, _ fit: WorkspaceToolbarFit) -> some View {
         WorkspaceToolbarControl(model: model, item: item, showsName: fit.named.contains(item))
+    }
+}
+
+/// The branch beside the sidebar's button, without a background. With the sidebar hidden,
+/// it is in the main area's toolbar.
+struct SidebarBranchItem: ToolbarContent {
+    @ObservedObject var model: IPadModel
+
+    var body: some ToolbarContent {
+        if model.git != nil, model.showsToolbarItem(.branch) {
+            ToolbarItem(placement: .topBarLeading) {
+                WorkspaceToolbarControl(model: model, item: .branch, showsName: true)
+                    // The navigation bar can keep an item from the previous workspace.
+                    .id(ObjectIdentifier(model))
+            }
+            .sharedBackgroundVisibility(.hidden)
+        }
     }
 }
 

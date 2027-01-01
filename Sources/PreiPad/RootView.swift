@@ -145,6 +145,7 @@ private struct EntrySidebar: View {
                 if window.isFullScreen { PaneColors.sidebarBackground.ignoresSafeArea() }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { SidebarBranchItem(model: model) }
     }
 
     private var entries: some View {
