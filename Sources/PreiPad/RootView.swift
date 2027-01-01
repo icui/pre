@@ -48,8 +48,6 @@ struct RootView: View {
             EntrySidebar()
         } detail: {
             MainAreaView()
-                .workspaceMotion(model.workspaces, model, slides: false)
-                .id(ObjectIdentifier(model))
         }
         .onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { isWide = $0 }
         .onChange(of: model.columnVisibility) { _, visibility in
@@ -134,9 +132,6 @@ private struct EntrySidebar: View {
 
     var body: some View {
         entries
-            .workspaceMotion(model.workspaces, model, slides: true)
-            // Only the rows are replaced on a switch. The strip stays, and rows scroll under it.
-            .id(ObjectIdentifier(model))
             .safeAreaBar(edge: .top) {
                 if let group = model.workspaces, group.showsPicker(for: model) {
                     WorkspacePicker(group)
@@ -170,7 +165,7 @@ private struct EntrySidebar: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 8)
-        .background(SidebarOverflowHost())
+        .background(SidebarListHost(workspace: ObjectIdentifier(model)))
         .onHover { model.holdSidebarOrder($0) }
         .onDisappear { model.holdSidebarOrder(false) }
     }
@@ -507,13 +502,33 @@ private struct IPadAddToContextButton: View {
 
 /// Unclips the sidebar `UICollectionView` and its hosting container so a long-pressed row's
 /// context-menu lift shadow isn't cropped at the sidebar boundary during the lift animation.
-private struct SidebarOverflowHost: UIViewControllerRepresentable {
+/// Also crossfades the rows when the workspace changes.
+private struct SidebarListHost: UIViewControllerRepresentable {
+    let workspace: ObjectIdentifier
+
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {
         controller.configure()
+        controller.show(workspace, animated: !context.environment.accessibilityReduceMotion)
     }
 
     final class Controller: UIViewController {
+        private var workspace: ObjectIdentifier?
+
+        /// One list serves every workspace, so a switch changes its rows in place. The system crossfades from
+        /// what's on screen: rows both workspaces have look still, and building the new panes can't interrupt it.
+        /// SwiftUI's own row animations start only sometimes here.
+        func show(_ workspace: ObjectIdentifier, animated: Bool) {
+            defer { self.workspace = workspace }
+            guard animated, let previous = self.workspace, previous != workspace,
+                  let list = hostingView.flatMap(findCollectionView) else { return }
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = Motion.workspaceDuration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            list.layer.add(fade, forKey: kCATransition)
+        }
+
         override func loadView() {
             let v = UIView()
             v.isUserInteractionEnabled = false

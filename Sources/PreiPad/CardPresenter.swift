@@ -16,6 +16,18 @@ final class CardWindow {
     @ObservationIgnored let sidebarRows = NSMapTable<NSString, UIView>.strongToWeakObjects()
     /// The window covers its screen, so its sidebar is solid instead of translucent.
     var isFullScreen = true
+    /// The workspace's panes stay built but another workspace is shown.
+    var isHidden = false
+
+    /// The main area's toolbar.
+    var navigationBar: UINavigationBar? {
+        var next: UIResponder? = canvas
+        while let responder = next {
+            if let controller = responder as? UINavigationController { return controller.navigationBar }
+            next = responder.next
+        }
+        return nil
+    }
 }
 
 /// Moves cards between the main area and the sidebar. The workspace's `MainAreaState` decides

@@ -13,10 +13,56 @@ struct MainAreaView: View {
     @EnvironmentObject private var model: IPadModel
 
     var body: some View {
-        ZStack(alignment: .top) {
-            MainAreaCanvas(cards: model.cards)
-                .background(PaneColors.canvasBackground)
+        ZStack(alignment: .topLeading) {
+            if let group = model.workspaces {
+                MainAreaToolbarOwner(group: group)
+                WorkspaceLayers(group) { model in
+                    MainAreaLayer()
+                        .environmentObject(model)
+                        .environment(model.cards.window)
+                }
+            }
         }
+        .background(PaneColors.canvasBackground)
+    }
+
+    static let space = "PreMainArea"
+}
+
+/// The navigation bar can keep an item from the previous workspace, so each has its own.
+private struct MainAreaToolbarOwner: View {
+    @ObservedObject var group: ProjectWorkspaces<IPadModel>
+
+    var body: some View {
+        MainAreaChrome()
+            .environmentObject(group.toolbarOwner)
+            .id(ObjectIdentifier(group.toolbarOwner))
+    }
+}
+
+/// A hidden workspace keeps its size, so resizing the window or sidebar lays out only the one shown.
+private struct MainAreaLayer: View {
+    @EnvironmentObject private var model: IPadModel
+    @Environment(CardWindow.self) private var window
+
+    var body: some View {
+        let size: CGSize? = window.isHidden && !model.canvasFrame.isEmpty ? model.canvasFrame.size : nil
+        // In an overlay, so a hidden workspace's size never stretches the one shown.
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                MainAreaCanvas(cards: model.cards)
+                    .frame(width: size?.width, height: size?.height)
+            }
+    }
+}
+
+/// The shown workspace's toolbar and dialogs.
+private struct MainAreaChrome: View {
+    @EnvironmentObject private var model: IPadModel
+
+    private var bar: some View {
+        Color.clear
+        .allowsHitTesting(false)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             WorkspaceToolbar(model: model)
@@ -59,6 +105,10 @@ struct MainAreaView: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        bar
         .hostBranchSync(model.hostBranches)
         .sheet(item: $model.terminalOptions) { IPadTerminalOptionsSheet(options: $0) }
         .sheet(item: $model.headerCustomization) {
@@ -152,8 +202,6 @@ struct MainAreaView: View {
             Text("Pull to bring them in, then push again. Force pushing replaces them with your branch, and they are lost from \(model.git?.status.upstream ?? "the remote").")
         }
     }
-
-    static let space = "PreMainArea"
 }
 
 /// The canvas: sibling pane cards, blank slots, dividers and stacked popups, always as the

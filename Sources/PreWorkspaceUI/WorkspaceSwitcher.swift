@@ -50,6 +50,8 @@ import AppKit
     private var selected: UUID?
     private var link: CADisplayLink?
     private var lastFrame: CFTimeInterval?
+    /// Called when a switch has finished moving, for what can wait until then.
+    var settled: () -> Void = {}
     /// True during a swipe and just after, so lifting a finger over a pill doesn't also tap it.
     private(set) var ignoresTaps = false
 
@@ -64,19 +66,23 @@ import AppKit
     }
 
     var pull: CGFloat { state.pull.value }
-    /// The main area fades in once after a switch; a swipe that hasn't switched yet leaves it alone.
+    /// New content fades in once after a switch; a swipe that hasn't switched yet moves only the strip.
     var reveal: CGFloat { state.reveal.value }
+    /// Fades out as the selected one fades in, where its views are still there.
+    private(set) var leaving: UUID?
 
     func select(_ id: UUID, animated: Bool) {
         guard id != selected || !animated else { return }
         foldDrag()
         let animates = animated && selected != nil && !Self.reducesMotion
+        leaving = selected
         selected = id
         for key in state.pills.keys { state.pills[key]?.target = 0 }
         state.pills[id, default: Spring(value: 0, target: 1)].target = 1
         guard animates else {
             state = State(pills: [id: Spring(value: 1, target: 1)])
             stop()
+            settled()
             return
         }
         state.reveal = Spring(value: 0, target: 1)
@@ -171,6 +177,7 @@ import AppKit
         for key in state.pills.keys { state.pills[key]?.step(100, omega: 1) }
         state.pull = Spring(value: 0, target: 0)
         state.reveal = Spring(value: 1, target: 1)
+        settled()
     }
 
     @objc private func frame(_ link: CADisplayLink) {
@@ -178,14 +185,17 @@ import AppKit
         // instead of skipping part of it.
         let elapsed = min(max(link.timestamp - (lastFrame ?? link.timestamp), 1.0 / 240), 1.0 / 30)
         lastFrame = link.timestamp
-        let dt = CGFloat(elapsed), omega = CGFloat(2 * Double.pi / (0.32 * Motion.scale))
+        let dt = CGFloat(elapsed), omega = CGFloat(2 * Double.pi / Motion.workspaceDuration)
         var next = state
         for key in next.pills.keys { next.pills[key]?.step(dt, omega: omega) }
         if next.drag == nil { next.pull.step(dt, omega: omega) }
         next.reveal.step(dt, omega: omega)
         next.pills = next.pills.filter { $0.value.target != 0 || !$0.value.isSettled }
         state = next
-        if next.pills.values.allSatisfy(\.isSettled), next.pull.isSettled || next.drag != nil, next.reveal.isSettled { stop() }
+        if next.pills.values.allSatisfy(\.isSettled), next.pull.isSettled || next.drag != nil, next.reveal.isSettled {
+            stop()
+            if next.drag == nil { settled() }
+        }
     }
 
     static var reducesMotion: Bool {
@@ -205,27 +215,58 @@ import AppKit
     }
 }
 
-/// How a workspace's own content moves while switching.
-private struct WorkspaceMotion<Model: CheckoutModel>: ViewModifier {
+/// Fades in a workspace's own content, in place, after a switch.
+private struct WorkspaceFade: ViewModifier {
     @ObservedObject var switcher: WorkspaceSwitcher
-    let group: ProjectWorkspaces<Model>
-    let model: Model
-    let slides: Bool
 
-    func body(content: Content) -> some View {
-        let shown = slides ? group.id(of: model).map(switcher.expansion) ?? 1 : switcher.reveal
-        content
-            .opacity(shown)
-            .offset(x: slides && !WorkspaceSwitcher.reducesMotion ? group.slide(of: model) * 56 : 0)
-    }
+    func body(content: Content) -> some View { content.opacity(switcher.reveal) }
 }
 
 public extension View {
-    /// The sidebar's rows slide and fade with the strip. The main area (`slides: false`) only fades in.
-    @ViewBuilder func workspaceMotion<Model: CheckoutModel>(_ group: ProjectWorkspaces<Model>?, _ model: Model,
-                                                            slides: Bool) -> some View {
-        if let group {
-            modifier(WorkspaceMotion(switcher: group.switcher, group: group, model: model, slides: slides))
-        } else { self }
+    @ViewBuilder func workspaceFade<Model: CheckoutModel>(_ group: ProjectWorkspaces<Model>?) -> some View {
+        if let group { modifier(WorkspaceFade(switcher: group.switcher)) } else { self }
+    }
+}
+
+/// Crossfades main areas that are all there.
+private struct LayerFade<Model: CheckoutModel>: ViewModifier {
+    @ObservedObject var switcher: WorkspaceSwitcher
+    let group: ProjectWorkspaces<Model>
+    let model: Model
+
+    func body(content: Content) -> some View {
+        let opacity = model === group.active ? switcher.reveal
+            : group.id(of: model) == switcher.leaving ? 1 - switcher.reveal : 0
+        // At 0, SwiftUI takes the views out of the window, and putting them back costs several frames.
+        content.opacity(max(opacity, 0.001))
+    }
+}
+
+/// The panes of each recent workspace, stacked, with only the active one shown and taking input. A switch must not
+/// change their environment or order: either one updates every nested view in them.
+public struct WorkspaceLayers<Model: CheckoutModel, Content: View>: View {
+    private struct Layer: Identifiable {
+        let model: Model
+        var id: ObjectIdentifier { ObjectIdentifier(model) }
+    }
+
+    @ObservedObject var group: ProjectWorkspaces<Model>
+    let content: (Model) -> Content
+
+    public init(_ group: ProjectWorkspaces<Model>, @ViewBuilder content: @escaping (Model) -> Content) {
+        self.group = group
+        self.content = content
+    }
+
+    public var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(group.layers.map(Layer.init)) { layer in
+                let isHidden = layer.model !== group.active
+                content(layer.model)
+                    .modifier(LayerFade(switcher: group.switcher, group: group, model: layer.model))
+                    .allowsHitTesting(!isHidden)
+                    .accessibilityHidden(isHidden)
+            }
+        }
     }
 }

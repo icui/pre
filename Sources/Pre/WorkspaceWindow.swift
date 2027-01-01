@@ -654,6 +654,8 @@ final class WorkspaceWindowModel: ObservableObject {
     private var responderObservation: NSKeyValueObservation?
     /// For View › Enter / Exit Full Screen.
     @Published private(set) var isFullScreen = false
+    /// Sidebar rows the last workspace switch changed: they fade in, and the rest stay as they were.
+    private(set) var arrivingSidebarRows: Set<SmartEntry.ID> = []
     private var fullScreenObservers: [NSObjectProtocol] = [] {
         didSet { oldValue.forEach(NotificationCenter.default.removeObserver) }
     }
@@ -2854,7 +2856,6 @@ private struct SidebarColumn: View {
                 WorkspacePicker(group).padding(.horizontal, 12).padding(.vertical, 6)
             }
             SmartEntrySidebar(list: list, selection: displayedSelection, swipe: swipe)
-                .workspaceMotion(model.workspaces, model, slides: true)
         }
     }
 }
@@ -3035,7 +3036,7 @@ private struct CheckoutWindow: View {
             ZStack {
                 MainAreaTree(model: model, controller: swipe,
                              popupState: swipe.popupState, layoutState: swipe.layoutState)
-                    .workspaceMotion(model.workspaces, model, slides: false)
+                    .workspaceFade(model.workspaces)
                     .ignoresSafeArea()
                 TitlebarContent(model: model, layoutState: swipe.layoutState)
             }
@@ -3213,7 +3214,21 @@ extension WorkspaceWindowModel: CheckoutModel {
     func adoptWindow(from previous: WorkspaceWindowModel) {
         columnVisibility = previous.columnVisibility
         isFullScreen = previous.isFullScreen
+        let source = UserDefaults.standard.string(forKey: SidebarSource.defaultsKey) ?? SidebarSource.workspace
+        // nil stands for the gap between the two sections.
+        func rows(_ model: WorkspaceWindowModel) -> [SmartEntry?] {
+            let list = model.sidebarList(source: source)
+            return list.visiblePersistent + [nil] + list.recent
+        }
+        // By what they show: the project's folder is a different one in each checkout, but looks the same.
+        let old = rows(previous)
+        arrivingSidebarRows = Set(rows(self).enumerated().compactMap { index, entry in
+            guard let entry else { return nil }
+            if old.indices.contains(index), let before = old[index], before.kind == entry.kind, before.title == entry.title { return nil }
+            return entry.id
+        })
     }
+    func windowSettled() {}
     func loadCheckout(_ url: URL, id: UUID) throws -> WorkspaceWindowModel {
         let model = WorkspaceWindowModel()
         model.workspaces = workspaces

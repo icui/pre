@@ -16,6 +16,8 @@ With more than one workspace, they appear as a row of icons at the top of the si
 - Swipe left or right across the row, with a finger on iPad or two fingers on a trackpad. A short swipe springs back.
 - Choose it from the **…** menu, which also shows each branch.
 
+The sidebar then changes in place. Entries both workspaces have stay where they are, and the others fade in.
+
 To change a workspace's name, color or icon, touch and hold (or right-click) it and choose **Edit Workspace…**. **Delete Workspace…** is in the same menu, except for the first workspace.
 
  If Git can’t read a workspace, the reason appears under the row with **Return to Main**. With the sidebar hidden, choose **Return to Main Workspace** from the **Workspace** menu on Mac or the **⋯** menu on iPad. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.

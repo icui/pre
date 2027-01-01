@@ -25,6 +25,8 @@ import SwiftUI
     func closeCheckout()
     /// Takes over what belongs to the window, such as a hidden sidebar, when this workspace replaces `previous` in it.
     func adoptWindow(from previous: Self)
+    /// The switch to this workspace has finished moving.
+    func windowSettled()
 }
 
 /// One live model per checkout. The scene owns the group, even when its visible view is replaced.
@@ -48,6 +50,13 @@ import SwiftUI
     @Published var unusable: (item: Item, reason: String)?
     @Published var working = false
     let switcher = WorkspaceSwitcher()
+    /// Workspaces whose panes stay built while hidden, so going back to one only shows them. iPad only. One not
+    /// visited yet isn't built ahead: its panes would contact hosts or start other work on their own.
+    @Published private(set) var layers: [Model]
+    /// Whose toolbar the window has. Building one takes several frames, so it follows once a switch has finished moving.
+    @Published public private(set) var toolbarOwner: Model
+    private var layerUse: [ObjectIdentifier] = []
+    private static var layerLimit: Int { 4 }
     private var models: [UUID: Model] = [:]
     private var observations: [UUID: AnyCancellable] = [:]
     private var key: String?
@@ -59,10 +68,17 @@ import SwiftUI
     public init(_ main: Model) {
         self.main = main
         active = main
+        layers = [main]
+        toolbarOwner = main
         let first = Item(id: UUID(), name: "Main")
         catalog = Catalog(items: [first], selected: first.id)
         main.workspaces = self
         switcher.select(first.id, animated: false)
+        switcher.settled = { [weak self] in
+            guard let self else { return }
+            if toolbarOwner !== active { toolbarOwner = active }
+            active.windowSettled()
+        }
     }
 
     private func path(_ id: UUID) -> URL {
@@ -131,9 +147,23 @@ import SwiftUI
         if active !== model {
             model.adoptWindow(from: active)
             active = model
+            keepLayer(model)
         }
         switcher.select(id, animated: animated)
         save()
+    }
+
+    private func keepLayer(_ model: Model) {
+        let id = ObjectIdentifier(model)
+        layerUse.removeAll { $0 == id }
+        layerUse.append(id)
+        guard !layers.contains(where: { $0 === model }) else { return }
+        layers.append(model)
+        guard layers.count > Self.layerLimit,
+              let oldest = layers.filter({ $0 !== model })
+                .min(by: { (layerUse.firstIndex(of: ObjectIdentifier($0)) ?? -1) < (layerUse.firstIndex(of: ObjectIdentifier($1)) ?? -1) })
+        else { return }
+        layers.removeAll { $0 === oldest }
     }
 
     public func show(_ model: Model) {
@@ -190,14 +220,6 @@ import SwiftUI
     }
 
     func isUnread(_ id: UUID) -> Bool { models[id]?.checkoutEntries.contains(where: \.isUnread) ?? false }
-
-    /// Which side of its place `model`’s content is on while switching: 1 is fully to the trailing side.
-    func slide(of model: Model) -> CGFloat {
-        guard let id = id(of: model), let index = items.firstIndex(where: { $0.id == id }) else { return 0 }
-        return items.enumerated().reduce(0) { sum, other in
-            other.offset == index ? sum : sum + switcher.expansion(other.element.id) * (index > other.offset ? 1 : -1)
-        }
-    }
 
     func draft(editing item: Item?) -> WorkspaceDraft {
         if let item { return WorkspaceDraft(id: item.id, name: item.name, symbol: symbol(item), color: color(item)) }
@@ -257,6 +279,7 @@ import SwiftUI
             models[id] = nil
             catalog.items.removeAll { $0.id == id }
             if selected == id { activateMain() } else { save() }
+            layers.removeAll { $0 === model }
             all.forEach { $0.refreshCheckout() }
             await main.offerHostRemoval(id, name: item.name, removed: url)
         } catch {
