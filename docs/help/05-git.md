@@ -14,7 +14,7 @@ With more than one workspace, they appear as a row of icons at the top of the si
 
 - Tap or click an icon.
 - Swipe left or right across the row, with a finger on iPad or two fingers on a trackpad. A short swipe springs back.
-- Choose it from the **…** menu, which also shows each branch.
+- Choose it from the **…** menu at the end of the row, which also shows each branch. When the row is too long to fit, **…** scrolls with the icons; switch to the last workspace to reach it.
 
 The sidebar then changes in place. Entries both workspaces have stay where they are, and the others fade in.
 

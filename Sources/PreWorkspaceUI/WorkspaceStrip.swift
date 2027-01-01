@@ -32,7 +32,7 @@ enum WorkspaceIcon {
                       "lightbulb", "puzzlepiece", "gamecontroller", "camera", "cart", "paperplane", main]
 }
 
-private enum StripMetrics {
+enum StripMetrics {
     #if os(iOS)
     static let height: CGFloat = 38
     static let collapsed: CGFloat = 56
@@ -64,57 +64,79 @@ private enum StripMetrics {
 }
 
 /// Where each pill is for the switcher's current position.
-private struct StripLayout {
+struct StripLayout {
     var x: [CGFloat] = []
     var widths: [CGFloat] = []
-    var expandedText: [CGFloat] = []
+    /// Where the menu’s pill is, after the workspaces.
+    var moreX: CGFloat = 0
     var total: CGFloat = 0
     var scroll: CGFloat = 0
 
-    init(names: [String], expansions: [CGFloat], width: CGFloat) {
+    private static var chrome: CGFloat { 2 * StripMetrics.padding + StripMetrics.iconWidth + StripMetrics.spacing }
+    /// The selected pill fills the strip, always leaving room for part of a neighbor.
+    private static func limit(_ width: CGFloat) -> CGFloat {
+        max(width - StripMetrics.collapsed - StripMetrics.gap, StripMetrics.collapsed)
+    }
+
+    /// Room for a name in its expanded pill.
+    static func textWidth(_ name: String, in width: CGFloat) -> CGFloat {
+        max(min(StripMetrics.textWidth(name), limit(width) - chrome), 0)
+    }
+
+    init(textWidths: [CGFloat], expansions: [CGFloat], width: CGFloat) {
         typealias M = StripMetrics
-        let others = CGFloat(names.count - 1) * (M.collapsed + M.gap)
-        // The selected pill fills the strip, always leaving room for part of a neighbor.
-        let limit = max(names.count > 1 ? width - M.collapsed - M.gap : width, M.collapsed)
-        let chrome = 2 * M.padding + M.iconWidth + M.spacing
+        let others = CGFloat(textWidths.count) * (M.collapsed + M.gap)
+        let limit = Self.limit(width)
         var center: CGFloat = 0, weight: CGFloat = 0
-        for (name, expansion) in zip(names, expansions) {
-            let full = min(max(M.textWidth(name) + chrome, width - others), limit)
+        for (index, (text, expansion)) in zip(textWidths, expansions).enumerated() {
+            let full = min(max(text + Self.chrome, width - others), limit)
             let pill = M.collapsed + (full - M.collapsed) * expansion
             x.append(total)
             widths.append(pill)
-            expandedText.append(max(min(M.textWidth(name), full - chrome), 0))
-            center += (total + pill / 2) * expansion
+            // The menu can't be selected, so the last workspace brings it fully into view.
+            let trailing = index == textWidths.count - 1 ? M.gap + M.collapsed : 0
+            center += (total + (pill + trailing) / 2) * expansion
             weight += expansion
             total += pill + M.gap
         }
-        total -= M.gap
+        moreX = total
+        total += M.collapsed
         if weight > 0 { scroll = min(max(center / weight - width / 2, 0), max(total - width, 0)) }
     }
 }
 
 /// The project's workspaces as in Mail's categories: the selected one shows its icon and name in its color,
-/// the others their icon. Tap one, or swipe across the strip.
-struct WorkspaceStrip<Model: CheckoutModel>: View {
+/// the others their icon. Tap one, or swipe across the strip. `more` is the last pill and moves with the rest.
+/// `StripLayers` draws and moves the pills; the buttons here are clear and sit where the pills come to rest.
+struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
-    @ObservedObject var switcher: WorkspaceSwitcher
+    /// Not observed: its motion goes straight to the layers.
+    let switcher: WorkspaceSwitcher
     let edit: (ProjectWorkspaces<Model>.Item) -> Void
     let delete: (ProjectWorkspaces<Model>.Item) -> Void
+    let more: More
+    @Environment(\.self) private var environment
 
     var body: some View {
         GeometryReader { geometry in
             let width = geometry.size.width
             let items = group.items
-            let layout = StripLayout(names: items.map(\.name), expansions: items.map { switcher.expansion($0.id) }, width: width)
+            let content = content(items, width: width)
+            let layout = StripLayout(textWidths: content.pills.map(\.textWidth),
+                                     expansions: items.map { $0.id == group.selected ? 1 : 0 }, width: width)
             ZStack(alignment: .leading) {
-                Color.clear
+                StripLayers(content: content, switcher: switcher)
+                    .frame(width: width, height: StripMetrics.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    pill(item, width: layout.widths[index], text: layout.expandedText[index])
-                        .offset(x: layout.x[index] - layout.scroll + switcher.pull)
+                    pill(item, content: content.pills[index], width: layout.widths[index])
+                        .offset(x: layout.x[index] - layout.scroll)
                 }
+                more.offset(x: layout.moreX - layout.scroll)
             }
             .frame(width: width, height: StripMetrics.height, alignment: .leading)
-            .mask { edges(leading: layout.scroll, trailing: layout.total - width - layout.scroll) }
+            .clipped()
             .contentShape(Rectangle())
             .modifier(StripSwipe(distance: max(width * 0.6, 100), switcher: switcher,
                                  ids: { group.items.map(\.id) }, select: { group.activate($0) }))
@@ -126,63 +148,72 @@ struct WorkspaceStrip<Model: CheckoutModel>: View {
         .accessibilityAddTraits(.isTabBar)
     }
 
-    /// Pills fade out where more of the strip continues.
-    private func edges(leading: CGFloat, trailing: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(1 - min(max(leading / 16, 0), 1)), .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: 14)
-            Color.black
-            LinearGradient(colors: [.black, .black.opacity(1 - min(max(trailing / 16, 0), 1))], startPoint: .leading, endPoint: .trailing)
-                .frame(width: 14)
-        }
+    private func content(_ items: [ProjectWorkspaces<Model>.Item], width: CGFloat) -> StripContent {
+        #if os(iOS)
+        let fill = Color(uiColor: .tertiarySystemFill)
+        #else
+        let fill = Color(nsColor: .tertiarySystemFill)
+        #endif
+        return StripContent(
+            pills: items.map { item in
+                StripContent.Pill(id: item.id, name: item.name, symbol: group.symbol(item),
+                                  color: group.color(item).color.resolve(in: environment),
+                                  isUnread: group.selected != item.id && group.isUnread(item.id),
+                                  textWidth: StripLayout.textWidth(item.name, in: width))
+            },
+            width: width, fill: fill.resolve(in: environment), secondary: Color.secondary.resolve(in: environment),
+            scale: environment.displayScale, fontSize: StripMetrics.nativeFont.pointSize)
     }
 
-    private func pill(_ item: ProjectWorkspaces<Model>.Item, width: CGFloat, text: CGFloat) -> some View {
-        let expansion = switcher.expansion(item.id)
-        let isSelected = group.selected == item.id
-        let isUnread = !isSelected && group.isUnread(item.id)
-        return Button {
+    private func pill(_ item: ProjectWorkspaces<Model>.Item, content: StripContent.Pill, width: CGFloat) -> some View {
+        Button {
             if !switcher.ignoresTaps { group.activate(item.id) }
         } label: {
-            HStack(spacing: StripMetrics.spacing * expansion) {
-                PillIcon(symbol: group.symbol(item), isUnread: isUnread)
-                Text(item.name)
-                    .font(StripMetrics.font)
-                    .lineLimit(1)
-                    .frame(width: text, alignment: .leading)
-                    // The name keeps its size and is uncovered as the pill grows.
-                    .frame(width: text * expansion, alignment: .leading)
-                    .clipped()
-                    .opacity(expansion * expansion)
-            }
-            .foregroundStyle(Color.secondary.mix(with: .white, by: expansion))
-            .frame(width: width, height: StripMetrics.height)
-            .background {
-                Capsule().fill(.fill.tertiary)
-                Capsule().fill(group.color(item).color).opacity(expansion)
-            }
-            .clipShape(Capsule())
-            .contentShape(Capsule())
+            Color.clear
+                .frame(width: width, height: StripMetrics.height)
+                .contentShape(Capsule())
         }
-        .buttonStyle(PillButtonStyle())
+        .buttonStyle(PillButtonStyle { [switcher] in switcher.setPressed(item.id, $0) })
         #if os(iOS)
         .contentShape([.contextMenuPreview, .hoverEffect], Capsule())
         .hoverEffect(.highlight)
+        .contextMenu { menu(item) } preview: { PillPreview(pill: content) }
+        #else
+        .contextMenu { menu(item) }
         #endif
         .help(group.title(item))
-        .contextMenu {
-            Button("Edit Workspace…", systemImage: "pencil") { edit(item) }
-            if item.id != group.items.first?.id {
-                Button("Delete Workspace…", systemImage: "trash", role: .destructive) { delete(item) }
-            }
-        }
         .accessibilityLabel(group.title(item))
-        .accessibilityValue(isUnread ? "Unread" : "")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityValue(content.isUnread ? "Unread" : "")
+        .accessibilityAddTraits(group.selected == item.id ? .isSelected : [])
+    }
+
+    @ViewBuilder private func menu(_ item: ProjectWorkspaces<Model>.Item) -> some View {
+        Button("Edit Workspace…", systemImage: "pencil") { edit(item) }
+        if item.id != group.items.first?.id {
+            Button("Delete Workspace…", systemImage: "trash", role: .destructive) { delete(item) }
+        }
     }
 }
 
-private struct PillIcon: View {
+#if os(iOS)
+/// What lifts when holding a pill, since its button is clear.
+private struct PillPreview: View {
+    let pill: StripContent.Pill
+
+    var body: some View {
+        HStack(spacing: StripMetrics.spacing) {
+            PillIcon(symbol: pill.symbol, isUnread: pill.isUnread)
+            Text(pill.name).font(StripMetrics.font).lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, StripMetrics.padding)
+        .frame(height: StripMetrics.height)
+        .background(Color(pill.color))
+    }
+}
+#endif
+
+struct PillIcon: View {
     let symbol: String
     let isUnread: Bool
 
@@ -206,10 +237,10 @@ private struct PillIcon: View {
 }
 
 private struct PillButtonStyle: ButtonStyle {
+    let pressed: (Bool) -> Void
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .animation(.easeOut(duration: configuration.isPressed ? 0.05 : 0.2), value: configuration.isPressed)
+        configuration.label.onChange(of: configuration.isPressed) { _, isPressed in pressed(isPressed) }
     }
 }
 

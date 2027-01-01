@@ -73,7 +73,7 @@ import SwiftUI
         let first = Item(id: UUID(), name: "Main")
         catalog = Catalog(items: [first], selected: first.id)
         main.workspaces = self
-        switcher.select(first.id, animated: false)
+        _ = switcher.select(first.id, animated: false)
         switcher.settled = { [weak self] in
             guard let self else { return }
             if toolbarOwner !== active { toolbarOwner = active }
@@ -143,13 +143,15 @@ import SwiftUI
 
     func activate(_ id: UUID, animated: Bool = true) {
         guard loadIfNeeded(id), let model = models[id] else { return }
+        // First, so the pills are already moving while the views below change.
+        let isSettled = switcher.select(id, animated: animated)
         catalog.selected = id
         if active !== model {
             model.adoptWindow(from: active)
             active = model
             keepLayer(model)
         }
-        switcher.select(id, animated: animated)
+        if isSettled { switcher.settled() }
         save()
     }
 
@@ -369,10 +371,8 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if group.items.count > 1 {
-                HStack(spacing: 8) {
-                    WorkspaceStrip(group: group, switcher: group.switcher, edit: edit, delete: { if group.loadIfNeeded($0.id) { form.deleting = $0.id } })
-                    moreMenu
-                }
+                WorkspaceStrip(group: group, switcher: group.switcher, edit: edit,
+                               delete: { if group.loadIfNeeded($0.id) { form.deleting = $0.id } }, more: moreMenu)
             } else {
                 singleMenu
             }
@@ -402,23 +402,19 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
             }
             commands
         } label: {
-            Image(systemName: "ellipsis")
-                .fontWeight(.medium)
-                .foregroundStyle(.secondary)
-                #if os(iOS)
-                .frame(width: 38, height: 38)
-                #else
-                .frame(width: 28, height: 28)
-                #endif
-                .contentShape(Circle())
+            // `StripLayers` draws it.
+            Color.clear
+                .frame(width: StripMetrics.collapsed, height: StripMetrics.height)
+                .contentShape(Capsule())
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        // Outside the label, which draws in the sidebar’s vibrancy.
-        .background(.fill.tertiary, in: Circle())
+        #if os(iOS)
+        .contentShape(.hoverEffect, Capsule())
+        .hoverEffect(.highlight)
+        #endif
         .help("Workspaces")
         .accessibilityLabel("Workspaces Menu")
-        .disabled(group.working)
     }
 
     private var singleMenu: some View {
