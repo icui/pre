@@ -87,7 +87,6 @@ struct HostSection: View {
             if let info = session.info {
                 LabeledContent("Pre Server", value: "\(info.version) on \(session.artifact?.platform.description ?? "?") · pid \(info.pid)")
                 LabeledContent("Release", value: info.release)
-                LabeledContent("Can run", value: info.capabilities.isEmpty ? "Nothing yet" : info.capabilities.map(\.label).joined(separator: ", "))
                 HostToolsRow(session: session, names: tools)
             }
             if let location = session.worktreeLocation {
@@ -239,15 +238,5 @@ private struct HostToolsRow: View {
         let broken = tools.filter { !$0.isAvailable }.count - missing
         let problems = [broken > 0 ? "\(broken) not working" : nil, missing > 0 ? "\(missing) not found" : nil].compactMap(\.self)
         return problems.isEmpty ? "All found" : problems.joined(separator: ", ")
-    }
-}
-
-private extension RunKind {
-    var label: String {
-        switch self {
-        case .task: "tasks"
-        case .terminal: "terminals"
-        case .agent: "agents"
-        }
     }
 }
