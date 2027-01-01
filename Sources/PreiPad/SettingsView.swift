@@ -43,7 +43,7 @@ private struct IPadSettingsContent: View {
             SettingsCategory(.general, settings: settings(generalKeys)),
             SettingsCategory(.sidebar, settings: settings(SidebarSettingsSections.keys()),
                              keywords: model.workspace == nil ? [] : PinnedEntriesSection.keywords),
-            SettingsCategory(.editor, settings: settings(DiffSettingsSection.keys)),
+            SettingsCategory(.editor, settings: settings([SettingKey.editorLineNumbers.rawValue] + DiffSettingsSection.keys)),
             SettingsCategory(.keyboard) { query in
                 KeyboardShortcutsSections.matchCount(query.text, value: keybindings, commands: IPadModel.shortcutCommands)
             },
@@ -128,6 +128,9 @@ private struct IPadSettingsContent: View {
             }
             SidebarSettingsSections(context: context)
         case .editor:
+            if context.matches(.editorLineNumbers) {
+                Section("Display") { SettingSwitchRow(.editorLineNumbers, context: context) }
+            }
             DiffSettingsSection(context: context)
         case .hosts:
             HostsSections(model: hosts, explanation: "Pre connects over SSH with this iPad’s key when work needs a host, and installs Pre Server there if needed. Each project chooses where its tasks, terminals and new chats run with the location button in its toolbar.", tools: model.hostTools)

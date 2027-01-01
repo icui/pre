@@ -34,7 +34,9 @@ struct IPadHostFileView: View {
                 let text = text as NSString
                 return LineIndex(text).contentRange(forLine: line, in: text)
             }
-            ReadOnlyText(text: text, range: range).id(shown?.request)
+            CodeTextView(text: text, fileName: url.lastPathComponent, settings: model.settings,
+                         jump: range.map { CodeJump(id: shown?.request, range: $0) })
+                .id(shown?.request)
         } preview: { text in
             TextFilePreview(url: url, text: text, root: isHere ? repo.root : nil, isRemote: true)
         } binaryPreview: { copy in

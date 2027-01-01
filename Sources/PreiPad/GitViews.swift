@@ -371,13 +371,9 @@ struct IPadConflictView: View {
 
             Divider()
 
-            if model.buffers[fileURL] != nil {
-                TextEditor(text: model.binding(for: fileURL))
-                    .scrollContentBackground(.hidden)
-                    .font(.system(.body, design: .monospaced))
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .padding(.horizontal, 8)
+            if let buffer = model.buffers[fileURL] {
+                CodeTextView(text: buffer.text, fileName: fileURL.lastPathComponent, settings: model.settings,
+                             edited: { model.binding(for: fileURL).wrappedValue = $0 })
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

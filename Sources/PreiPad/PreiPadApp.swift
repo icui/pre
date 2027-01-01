@@ -125,16 +125,12 @@ private struct WindowContent: View {
     }
 
     var body: some View {
-        if TextKitLab.enabled {
-            TextKitLab()
-        } else {
-            ProjectWindow(projects: projects, project: $project) {
-                project = nil
-                generation += 1
-            }
-            .id(generation)
-            .environmentObject(projects.hosts)
+        ProjectWindow(projects: projects, project: $project) {
+            project = nil
+            generation += 1
         }
+        .id(generation)
+        .environmentObject(projects.hosts)
     }
 }
 

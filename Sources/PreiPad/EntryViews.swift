@@ -221,13 +221,14 @@ struct FileContent: View {
     @EnvironmentObject private var model: IPadModel
     let url: URL
     let pane: MainAreaLayout.PaneID?
-    @State private var selection: TextSelection?
-    @State private var readOnlyRange: NSRange?
+    @State private var jump: CodeJump?
 
     var body: some View {
         content.task(id: url) { model.ensureLoaded(url) }
             .onChange(of: model.searchTarget?.match, initial: true) { revealMatch() }
             .onChange(of: model.buffers[url] != nil) { revealMatch() }
+            // The editor is made anew after a preview, and would show the last match again.
+            .onChange(of: model.previews.contains(url)) { _, isPreview in if isPreview { jump = nil } }
     }
 
     private func revealMatch() {
@@ -237,9 +238,8 @@ struct FileContent: View {
         let match = target.match
         let line = LineIndex(text).contentRange(forLine: match.line, in: text)
         let range = NSRange(location: line.location + match.column - 1, length: match.utf16Length)
-        guard let indices = Range(range, in: buffer.text) else { return }
-        if buffer.canWrite { selection = TextSelection(range: indices) }
-        else { readOnlyRange = range }
+        guard NSMaxRange(range) <= text.length else { return }
+        jump = CodeJump(range: range)
     }
 
     @ViewBuilder
@@ -265,15 +265,12 @@ struct FileContent: View {
                 if model.previews.contains(url) {
                     TextFilePreview(url: url, text: buffer.text, root: model.workspace?.root)
                 } else if buffer.canWrite {
-                    TextEditor(text: model.binding(for: url), selection: $selection)
-                        .scrollContentBackground(.hidden)
-                        .font(.system(.body, design: .monospaced))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
+                    CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump,
+                                 selectionChanged: { model.noteSelection($0, in: url) },
+                                 edited: { model.binding(for: url).wrappedValue = $0 })
                         .onChange(of: buffer.text) {
                             if let pane { model.commitProvisional(pane) }
                         }
-                        .onChange(of: selection) { model.noteSelection(selection, in: url) }
                 } else {
                     VStack(spacing: 0) {
                         Label("Read Only", systemImage: "lock")
@@ -281,37 +278,11 @@ struct FileContent: View {
                             .frame(maxWidth: .infinity).padding(.vertical, 6)
                             .background(PaneColors.inputBackground)
                         Divider()
-                        ReadOnlyText(text: buffer.text, range: readOnlyRange)
+                        CodeTextView(text: buffer.text, fileName: url.lastPathComponent, settings: model.settings, jump: jump,
+                                     selectionChanged: { model.noteSelection($0, in: url) })
                     }
                 }
             }
-        }
-    }
-}
-
-struct ReadOnlyText: UIViewRepresentable {
-    let text: String
-    let range: NSRange?
-
-    final class Coordinator { var shown: NSRange? }
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
-        view.isEditable = false
-        view.backgroundColor = .clear
-        view.textColor = .paneLabel
-        view.font = .monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
-        view.adjustsFontForContentSizeCategory = true
-        return view
-    }
-
-    func updateUIView(_ view: UITextView, context: Context) {
-        if view.text != text { view.text = text }
-        if let range, range != context.coordinator.shown, NSMaxRange(range) <= view.textStorage.length {
-            context.coordinator.shown = range
-            view.selectedRange = range
-            view.scrollRangeToVisible(range)
         }
     }
 }
