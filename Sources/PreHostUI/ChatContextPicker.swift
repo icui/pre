@@ -2,143 +2,6 @@ import EditorCore
 import PreWorkspaceUI
 import SwiftUI
 
-private extension TerminalHistory {
-    var contextTitle: String {
-        let folder = directory.lastPathComponent
-        let subject = title + " · " + folder
-        return subject + " · " + closed.formatted(date: .abbreviated, time: .standard)
-    }
-}
-
-extension WorkspaceWindowModel {
-    var chatOutputEntries: [SmartEntry] {
-        terminals.entries + taskRuns.entries + terminalHistory.map(\.entry)
-    }
-
-    /// Text selected in a terminal or task view: a selection pill titled with the view's
-    /// name and a very short preview, like `zsh · “swift bui…”`.
-    func outputSelectionChatContext(_ entry: SmartEntry, text: String) -> ChatAttachment? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        return ChatAttachment(kind: .selection, title: entry.title + " · " + ChatAttachment.preview(of: trimmed),
-                              text: ChatAttachment.bounded(trimmed))
-    }
-
-    /// The live selection in a terminal or task view, if any.
-    func outputSelectionChatContext(_ entry: SmartEntry) -> ChatAttachment? {
-        guard let text = (terminalControllers[entry.id] ?? taskControllers[entry.id])?.view.selectedText else { return nil }
-        return outputSelectionChatContext(entry, text: text)
-    }
-
-    func outputChatContext(_ entry: SmartEntry) -> ChatAttachment? {
-        var title = entry.title
-        let output: String
-        if let controller = terminalControllers[entry.id] ?? taskControllers[entry.id] {
-            output = String(decoding: controller.view.getTerminal().getBufferAsData(), as: UTF8.self)
-        } else if let history = terminalHistory.first(where: { $0.id == entry.id }) {
-            title = history.contextTitle
-            output = history.output
-        } else {
-            return nil
-        }
-        let isBuild = taskRuns.run(entry.id) != nil
-        return ChatAttachment(kind: isBuild ? .build : .terminal,
-                              title: (isBuild ? "Build · " : "Terminal · ") + title,
-                              text: String(output.trimmingCharacters(in: .newlines).suffix(ChatAttachment.textLimit)))
-    }
-
-    /// Bounded summary + diff of uncommitted Git changes, or nil when clean.
-    func gitChangesChatContext() async -> ChatAttachment? {
-        guard let git, let service = gitService, !git.status.changes.isEmpty else { return nil }
-        let changes = git.status.changes
-        let branch = git.status.branch
-        let hasHead = git.head != nil
-        let summaryLines = changes.prefix(30).map { "[\($0.index)\($0.worktree)] \($0.path)" }
-        var patch = ""
-        var diffProblem: String?
-        do { patch = String(decoding: try await service.summary(.sinceHead).patch, as: UTF8.self) }
-        catch { diffProblem = error.localizedDescription }
-        let budgetedDiff = CommitDiffBudgeter.budget(patch, maxTotalChars: 6000)
-        var text = "Branch: \(branch)\nChanged files (\(changes.count)):\n" + summaryLines.joined(separator: "\n")
-        if changes.count > summaryLines.count {
-            text += "\n[\(changes.count - summaryLines.count) more file paths omitted]"
-        }
-        text += "\n\nSnapshot captured when attached. Diff excerpt may omit files or hunks. Untracked file contents are not included; binary changes have no text diff."
-        if !hasHead { text += " Before the first commit, the diff includes staged changes only." }
-        if let diffProblem { text += "\nDiff unavailable: " + diffProblem }
-        if !budgetedDiff.isEmpty {
-            text += "\n\nDiff:\n" + budgetedDiff
-        }
-        return ChatAttachment(
-            kind: .changes,
-            title: "Uncommitted Changes (\(changes.count))",
-            text: ChatAttachment.bounded(text)
-        )
-    }
-}
-
-enum AddToChatTarget {
-    /// Attach straight to this chat; nil opens a new draft.
-    case chat(SmartEntry.ID?)
-    case choose([ChatSession], offerNew: Bool)
-}
-
-struct AddToChatAction: View {
-    let window: WorkspaceWindowModel
-    var title = "Add to Chat"
-    /// When set, shows only this symbol (the title stays as the accessibility label and tooltip).
-    var systemImage: String? = nil
-    let attachment: @MainActor () async -> ChatAttachment?
-
-    var body: some View {
-        if let systemImage {
-            // Always a plain Button so callers' button styles (hit area, hover) apply;
-            // when a choice is needed, choose from a menu at the pointer.
-            Button {
-                switch window.addToChatTarget {
-                case .chat(let id):
-                    attach(to: id)
-                case .choose(let chats, let offerNew):
-                    let menu = NSMenu()
-                    for chat in chats {
-                        menu.addItem(ActionMenuItem(chat.title) { attach(to: chat.id) })
-                    }
-                    if offerNew {
-                        menu.addItem(.separator())
-                        menu.addItem(ActionMenuItem("New Chat") { attach(to: nil) })
-                    }
-                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-                }
-            } label: {
-                Label(title, systemImage: systemImage).labelStyle(.iconOnly)
-            }
-        } else {
-            switch window.addToChatTarget {
-            case .chat(let id):
-                Button(title) { attach(to: id) }
-            case .choose(let chats, let offerNew):
-                Menu {
-                    ForEach(chats) { chat in
-                        Button(chat.title) { attach(to: chat.id) }
-                    }
-                    if offerNew {
-                        Divider()
-                        Button("New Chat") { attach(to: nil) }
-                    }
-                } label: {
-                    Text(title)
-                }
-            }
-        }
-    }
-
-    private func attach(to id: SmartEntry.ID?) {
-        Task { @MainActor in
-            if let attachment = await attachment() { window.addChatContext(attachment, to: id) }
-        }
-    }
-}
-
 @MainActor
 private final class PickerState: ObservableObject {
     @Published var files: [QuickOpenFile] = []
@@ -157,13 +20,29 @@ private struct ContextCandidateAction {
     let perform: () -> Void
 }
 
-struct ChatContextPicker: View {
-    let window: WorkspaceWindowModel
+/// What a chat's **+** button offers: on-device suggestions, skills, current results and output,
+/// attachments to use again, and any file by name or path.
+public struct ChatContextPicker<Source: ChatContextSource>: View {
+    let window: Source
     let chatID: SmartEntry.ID
     let draft: String
+    /// Attached to the unsent message, besides what's pinned.
+    let unsent: [ChatAttachment]
     let pick: (ChatAttachment) -> Void
     let pickSkill: (AgentSkill) -> Void
     @StateObject private var state = PickerState()
+
+    public init(window: Source, chatID: SmartEntry.ID, draft: String, unsent: [ChatAttachment],
+                pick: @escaping (ChatAttachment) -> Void, pickSkill: @escaping (AgentSkill) -> Void) {
+        self.window = window
+        self.chatID = chatID
+        self.draft = draft
+        self.unsent = unsent
+        self.pick = pick
+        self.pickSkill = pickSkill
+    }
+
+    private var roots: [URL] { [window.chatWorkspace].compactMap { $0 } + window.referenceFolders }
 
     private var matchingSkills: [AgentSkill] {
         guard let session = window.chats.session(chatID) else { return [] }
@@ -171,10 +50,10 @@ struct ChatContextPicker: View {
     }
 
     private var exactFile: QuickOpenFile? {
-        QuickOpenFile.exact(state.query, roots: [window.mainFolder].compactMap { $0 } + window.folders.references)
+        QuickOpenFile.exact(state.query, roots: roots)
     }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Search files and skills", text: $state.query)
                 .paneTextField()
@@ -202,43 +81,41 @@ struct ChatContextPicker: View {
                         if let selection = window.lastChatSelection {
                             Button("Selection · " + selection.title) { pick(selection) }
                         }
-                        if !window.findViewState.results.isEmpty {
+                        if !window.chatFind.results.isEmpty {
                             Button("Current Find Results") {
                                 if let attachment = window.findChatContext() { pick(attachment) }
                             }
                         }
-                        if window.problemCount > 0 {
+                        if window.contextProblemCount > 0 {
                             Button("Current Problems") {
                                 if let attachment = window.problemsChatContext() { pick(attachment) }
                             }
                         }
-                        if let git = window.git, !git.status.changes.isEmpty {
-                            Button("Uncommitted Git Changes (\(git.status.changes.count))") {
+                        if window.uncommittedChangeCount > 0 {
+                            Button("Uncommitted Git Changes (\(window.uncommittedChangeCount))") {
                                 Task {
                                     if let attachment = await window.gitChangesChatContext() { pick(attachment) }
                                 }
                             }
                         }
-                        if !window.gitHub.reviewThreads.isEmpty {
-                            ClickableDisclosureGroup("PR Review Comments (\(window.gitHub.reviewThreads.count))", isExpanded: $state.reviewCommentsExpanded) {
-                                ForEach(window.gitHub.reviewThreads) { thread in
-                                    Button("\(thread.locationLabel) · \(thread.rootComment?.author ?? "comment")") {
-                                        pick(window.reviewCommentChatContext(thread))
-                                    }
-                                    .help(thread.rootComment?.body ?? "")
+                        let comments = window.chatReviewComments
+                        if !comments.isEmpty {
+                            ClickableDisclosureGroup("PR Review Comments (\(comments.count))", isExpanded: $state.reviewCommentsExpanded) {
+                                ForEach(comments) { comment in
+                                    Button(comment.title) { pick(comment.attachment()) }.help(comment.help)
                                 }
                             }
                         }
                         ForEach(window.terminals.entries + window.taskRuns.entries) { entry in
                             Button((window.taskRuns.run(entry.id) == nil ? "Terminal · " : "Build · ") + entry.title) {
-                                if let attachment = window.outputChatContext(entry) { pick(attachment) }
+                                attach(entry)
                             }
                         }
                         if !window.terminalHistory.isEmpty {
                             ClickableDisclosureGroup("Terminal History (\(window.terminalHistory.count))", isExpanded: $state.historyExpanded) {
                                 ForEach(window.terminalHistory) { record in
-                                    Button(record.contextTitle) {
-                                        if let attachment = window.outputChatContext(record.entry) { pick(attachment) }
+                                    Button(record.title + " · " + record.closed.formatted(date: .abbreviated, time: .shortened)) {
+                                        attach(record.entry)
                                     }
                                 }
                             }
@@ -264,19 +141,23 @@ struct ChatContextPicker: View {
                         Text("No matching files or skills").foregroundStyle(.secondary)
                     }
                     ForEach(matches.prefix(100), id: \.url) { file in
-                        Button(window.folders.references.isEmpty || file.path.hasPrefix("/") ? file.path : file.root.lastPathComponent + "/" + file.path) {
-                            if let attachment = window.fileChatContext(file.url) { pick(attachment) }
+                        Button(window.referenceFolders.isEmpty || file.path.hasPrefix("/") ? file.path : file.root.lastPathComponent + "/" + file.path) {
+                            attach(file.url)
                         }
                     }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(ContextRowStyle())
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(12)
+        #if os(macOS)
         .frame(width: 320, height: 300)
+        #else
+        .frame(width: 380, height: 460)
+        #endif
         .task {
-            let roots = [window.mainFolder].compactMap { $0 } + window.folders.references
+            let roots = roots
             let scan = Task.detached(priority: .utility) {
                 QuickOpenFile.collect(roots).sorted { $0.path < $1.path }
             }
@@ -284,14 +165,7 @@ struct ChatContextPicker: View {
             state.loading = false
             let trimmedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedDraft.isEmpty, window.intelligenceAvailability.isAvailable {
-                let env = await AppEnvironmentStore.shared.environment()
-                let gitPath = ShellEnvironment.resolveExecutable(named: "git", in: env)?.path ?? "/usr/bin/git"
-                state.draftFileURLs = await WorkspaceNameIndex.shared.rankedFiles(
-                    for: trimmedDraft,
-                    roots: window.searchRoots,
-                    gitExecutable: gitPath,
-                    environment: env
-                ).prefix(10).map(\.fileURL)
+                state.draftFileURLs = await window.rankedContextFiles(for: trimmedDraft)
             }
             await loadSuggestions()
         }
@@ -345,7 +219,7 @@ struct ChatContextPicker: View {
 
     private func buildCandidateActions() -> [ContextCandidateAction] {
         var actions: [ContextCandidateAction] = []
-        let existingAttachments = window.chatComposer(for: chatID).attachments
+        let existingAttachments = unsent
             + (window.chats.session(chatID)?.pinnedContext.map(\.attachment) ?? [])
         let attachedKinds = Set(existingAttachments.map(\.kind))
         let attachedFilePaths = Set(existingAttachments.filter { $0.kind == .file }.compactMap(\.path))
@@ -364,14 +238,14 @@ struct ChatContextPicker: View {
             ))
         }
 
-        if !window.findViewState.results.isEmpty, !attachedKinds.contains(.findResults) {
-            let paths = window.findViewState.results.prefix(4).map(\.relativePath).joined(separator: ", ")
+        if !window.chatFind.results.isEmpty, !attachedKinds.contains(.findResults) {
+            let paths = window.chatFind.results.prefix(4).map(\.relativePath).joined(separator: ", ")
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
                     id: "findResults",
                     kind: .findResults,
                     title: "Current Find Results",
-                    detail: "\(window.findViewState.queryText): \(paths)"
+                    detail: "\(window.chatFind.queryText): \(paths)"
                 ),
                 perform: {
                     if let attachment = window.findChatContext() { pick(attachment) }
@@ -379,13 +253,13 @@ struct ChatContextPicker: View {
             ))
         }
 
-        if window.problemCount > 0, !attachedKinds.contains(.problems) {
-            let firstProblem = window.problemsChatContext().map { String($0.text.prefix(100)) } ?? "\(window.problemCount) problems"
+        if window.contextProblemCount > 0, !attachedKinds.contains(.problems) {
+            let firstProblem = window.problemsChatContext().map { String($0.text.prefix(100)) } ?? "\(window.contextProblemCount) problems"
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
                     id: "problems",
                     kind: .problems,
-                    title: "Current Problems (\(window.problemCount))",
+                    title: "Current Problems (\(window.contextProblemCount))",
                     detail: firstProblem
                 ),
                 perform: {
@@ -397,13 +271,13 @@ struct ChatContextPicker: View {
         let hasUncommittedChanges = existingAttachments.contains {
             $0.kind == .changes && $0.title.hasPrefix("Uncommitted Changes (")
         }
-        if let git = window.git, !git.status.changes.isEmpty, !hasUncommittedChanges {
+        if let git = window.git, window.uncommittedChangeCount > 0, !hasUncommittedChanges {
             let paths = git.status.changes.prefix(4).map(\.path).joined(separator: ", ")
             actions.append(ContextCandidateAction(
                 candidate: ChatContextCandidate(
                     id: "gitChanges",
                     kind: .gitChanges,
-                    title: "Uncommitted Git Changes (\(git.status.changes.count))",
+                    title: "Uncommitted Git Changes (\(window.uncommittedChangeCount))",
                     detail: paths
                 ),
                 perform: {
@@ -423,10 +297,10 @@ struct ChatContextPicker: View {
                     id: "output:\(entry.id)",
                     kind: isBuild ? .build : .terminal,
                     title: title,
-                    detail: buildStateDetail(entry)
+                    detail: window.taskRuns.run(entry.id)?.contextStatus ?? entry.title
                 ),
                 perform: {
-                    if let attachment = window.outputChatContext(entry) { pick(attachment) }
+                    attach(entry)
                 }
             )
         }
@@ -443,7 +317,7 @@ struct ChatContextPicker: View {
         // versus 14/18 with path-word matching), else open files and path-word matches.
         let filesByURL = Dictionary(state.files.map { (FileNode.canonical($0.url), $0) }, uniquingKeysWith: { a, _ in a })
         var fileURLs: [URL] = []
-        if let focused = window.activeEditorBuffer?.url { fileURLs.append(FileNode.canonical(focused)) }
+        if let focused = window.focusedEditorURL { fileURLs.append(FileNode.canonical(focused)) }
         if !state.draftFileURLs.isEmpty {
             fileURLs += state.draftFileURLs.map(FileNode.canonical)
         } else {
@@ -453,7 +327,7 @@ struct ChatContextPicker: View {
                     .map(String.init)
                     .filter { $0.count >= 3 }
             )
-            let openURLs = Set(window.folders.entries.compactMap { $0.kind == .file ? $0.url.map(FileNode.canonical) : nil })
+            let openURLs = Set(window.area.shownEntries.compactMap { window.entry(id: $0) }.filter { $0.kind == .file }.compactMap { $0.url.map(FileNode.canonical) })
             let rankedFiles = state.files.sorted { lhs, rhs in
                 let lOpen = openURLs.contains(FileNode.canonical(lhs.url))
                 let rOpen = openURLs.contains(FileNode.canonical(rhs.url))
@@ -471,7 +345,7 @@ struct ChatContextPicker: View {
             if attachedFilePaths.contains(relPath) || attachedFilePaths.contains(url.path) { continue }
             let displayPath: String
             if let file = filesByURL[url] {
-                displayPath = window.folders.references.isEmpty ? file.path : file.root.lastPathComponent + "/" + file.path
+                displayPath = window.referenceFolders.isEmpty ? file.path : file.root.lastPathComponent + "/" + file.path
             } else {
                 displayPath = url.lastPathComponent
             }
@@ -483,7 +357,7 @@ struct ChatContextPicker: View {
                     detail: displayPath
                 ),
                 perform: {
-                    if let attachment = window.fileChatContext(url) { pick(attachment) }
+                    attach(url)
                 }
             ))
         }
@@ -507,15 +381,12 @@ struct ChatContextPicker: View {
         return actions
     }
 
-    /// Tells the model whether a build failed, so drafts about errors pick its output.
-    private func buildStateDetail(_ entry: SmartEntry) -> String {
-        switch window.taskRuns.run(entry.id)?.state {
-        case .running: "running"
-        case .exited(let code) where code != 0: "failed with exit code \(code)"
-        case .exited: "succeeded"
-        case .stopped: "stopped"
-        case nil: entry.title
-        }
+    private func attach(_ url: URL) {
+        Task { if let attachment = await window.loadFileContext(url) { pick(attachment) } }
+    }
+
+    private func attach(_ entry: SmartEntry) {
+        Task { if let attachment = await window.sidebarChatContext(entry) { pick(attachment) } }
     }
 
     private func loadSuggestions() async {
@@ -524,10 +395,10 @@ struct ChatContextPicker: View {
         guard !candidates.isEmpty else { return }
         // Only run suggestions when there is a draft or active workspace signal (problems/selection/find).
         let trimmedDraft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasActiveSignal = window.problemCount > 0
+        let hasActiveSignal = window.contextProblemCount > 0
             || window.lastChatSelection != nil
-            || !window.findViewState.results.isEmpty
-            || (window.git?.status.changes.isEmpty == false)
+            || !window.chatFind.results.isEmpty
+            || window.uncommittedChangeCount > 0
         guard !trimmedDraft.isEmpty || hasActiveSignal else { return }
 
         let request = ChatContextSuggestionRequest(draft: trimmedDraft, candidates: candidates)
@@ -542,5 +413,22 @@ struct ChatContextPicker: View {
         }
         state.isSuggesting = false
         state.suggestions = suggested
+    }
+}
+
+private struct ContextRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            #if os(macOS)
+            .foregroundStyle(.tint)
+            #else
+            .foregroundStyle(.primary)
+            #endif
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            #if os(iOS)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .contentShape(Rectangle())
+            .hoverEffect(.highlight)
+            #endif
     }
 }

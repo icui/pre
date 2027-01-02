@@ -1,7 +1,8 @@
 import EditorCore
 import Foundation
+import PreWorkspaceUI
 
-extension MainAreaState {
+public extension MainAreaState {
     var chatContextEntries: [SmartEntry.ID] {
         let panes = layout.leaves.map(\.entry)
         guard let popup, !panes.contains(popup.entry) else { return panes }
@@ -10,13 +11,21 @@ extension MainAreaState {
 }
 
 /// Shows the label immediately and captures view contents only when included.
-struct ChatSuggestion: Identifiable {
-    let id: SmartEntry.ID
-    let label: ChatAttachment
+public struct ChatSuggestion: Identifiable {
+    public let id: SmartEntry.ID
+    public let label: ChatAttachment
     let snapshot: () -> ChatAttachment
     var loadSnapshot: (@MainActor () async -> ChatAttachment)? = nil
 
-    @MainActor func capture() async -> ChatAttachment {
+    public init(id: SmartEntry.ID, label: ChatAttachment, snapshot: @escaping () -> ChatAttachment,
+                loadSnapshot: (@MainActor () async -> ChatAttachment)? = nil) {
+        self.id = id
+        self.label = label
+        self.snapshot = snapshot
+        self.loadSnapshot = loadSnapshot
+    }
+
+    @MainActor public func capture() async -> ChatAttachment {
         if let loadSnapshot { return await loadSnapshot() }
         return snapshot()
     }
@@ -32,29 +41,27 @@ struct ChatSuggestion: Identifiable {
     }
 }
 
-extension WorkspaceWindowModel {
+public extension ChatContextSource {
     /// The whole entry for the sidebar's Add to Context: a file's current text or a terminal's
     /// output, never just its selection or a name-only fallback.
     func sidebarChatContext(_ entry: SmartEntry) async -> ChatAttachment? {
         switch entry.kind {
         case .file:
-            if let url = entry.url { return fileChatContext(url) }
-            if let buffer = existingBuffer(for: entry) {
-                return editorContext(buffer, wholeFileWithoutSelection: true)
-            }
-            return nil
+            if let shown = hostFile(shownBy: entry) { return await hostFileChatContext(shown.file, mode: shown.mode, title: "Remote · \(entry.title)") }
+            if let url = entry.url { return await loadFileContext(url) }
         case .terminal, .build:
             if let output = outputChatContext(entry) { return output }
             if entry.kind == .build, let task = configuredTaskChatContext(for: entry) { return task }
-            return await chatSuggestion(for: entry)?.capture()
-        default:
-            return await chatSuggestion(for: entry)?.capture()
+            reportContextProblem("Open “\(entry.title)” first, so Pre can read its output.")
+            return nil
+        default: break
         }
+        return await chatSuggestion(for: entry)?.capture()
     }
 
-    func chatSuggestions(for id: SmartEntry.ID, composer: ChatComposer,
+    func chatSuggestions(for id: SmartEntry.ID, unsent: [ChatAttachment],
                          pinned: [PinnedChatContext]) -> [ChatSuggestion] {
-        let explicit = pinned.map(\.attachment) + composer.attachments
+        let explicit = pinned.map(\.attachment) + unsent
         let suggestions = area.chatContextEntries.compactMap { source -> ChatSuggestion? in
             guard source != id, let entry = entry(id: source),
                   entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID else { return nil }
@@ -75,12 +82,12 @@ extension WorkspaceWindowModel {
                                       path: entry.url.map(chatPath(for:)))
         switch entry.kind {
         case .changes:
-            let label = ChatAttachment(kind: .changes, title: "Uncommitted Changes (\(git?.status.changes.count ?? 0))", text: "")
+            let label = ChatAttachment(kind: .changes, title: "Uncommitted Changes (\(uncommittedChangeCount))", text: "")
             return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
                 if let attachment = await self.gitChangesChatContext() { return attachment }
                 let branch = self.git.map { "Branch: \($0.status.branch)\n" } ?? ""
                 return ChatAttachment(kind: .changes, title: "Uncommitted Changes (0)",
-                                      text: branch + "No uncommitted Git changes.")
+                                      text: branch + "No uncommitted Git changes.", origin: self.localOrigin())
             })
 
         case .commit:
@@ -100,85 +107,49 @@ extension WorkspaceWindowModel {
             let name = (entry.title as NSString).lastPathComponent
             let isBranchDiff = entry.detail == SmartEntry.branchDiffDetail || entry.id.hasPrefix(SmartEntry.branchDiffPrefix)
             let prefix = isBranchDiff ? "Branch Diff" : (entry.detail ?? "Diff")
-            let label = ChatAttachment(kind: .changes, title: "\(prefix) · \(name)", text: "", path: entry.title)
+            let label = ChatAttachment(kind: .changes, title: hostFile(shownBy: entry).map { hostFileContextTitle($0.file, mode: $0.mode) } ?? "\(prefix) · \(name)", text: "", path: entry.title)
             return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
                 await self.gitDiffChatContext(for: entry)
             })
 
         case .file:
-            let mode = fileModes[entry.id] ?? .file
-            if let url = entry.url {
-                let canonical = FileNode.canonical(url)
-                let path = chatPath(for: url)
-                if let shown = hostFile(shownBy: entry) {
-                    let label = ChatAttachment(kind: .changes, title: "Remote · \(canonical.lastPathComponent)", text: "", path: path)
-                    return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
-                        self.hostFileChatContext(shown.file, title: label.title)
-                    })
-                }
-                if mode == .staged || mode == .unstaged || mode == .comparison || mode == .conflicts {
-                    let prefix: String
-                    switch mode {
-                    case .comparison: prefix = "Changes"
-                    case .staged: prefix = "Staged"
-                    case .conflicts: prefix = "Conflicts"
-                    default: prefix = "Unstaged"
-                    }
-                    let label = ChatAttachment(kind: .changes, title: "\(prefix) · \(canonical.lastPathComponent)", text: "", path: path)
-                    return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
-                        await self.fileDiffModeChatContext(for: entry, mode: mode) ?? fallback
-                    })
-                }
-                if isImageChatFile(canonical) {
-                    let label = ChatAttachment(kind: .image, title: canonical.lastPathComponent, text: "", path: canonical.path)
-                    return ChatSuggestion(id: entry.id, label: label) {
-                        self.imageChatContext(canonical) ?? fallback
-                    }
-                }
-                if mode == .file, let buffer = loadedBuffer(for: url), buffer.failure == nil {
-                    let label = editorSelection(in: buffer, includeText: false) ?? .file("", path: path)
-                    return ChatSuggestion(id: entry.id, label: label) {
-                        self.editorContext(buffer) ?? fallback
-                    }
-                }
-                let label = ChatAttachment.file("", path: path)
-                return ChatSuggestion(id: entry.id, label: label) {
-                    self.fileChatContext(canonical) ?? fallback
-                }
+            let mode = chatFileMode(entry)
+            guard let url = entry.url else {
+                return otherChatSuggestion(entry) ?? ChatSuggestion(id: entry.id, label: fallback) { fallback }
             }
-            if let buffer = existingBuffer(for: entry), buffer.failure == nil {
-                let label = editorSelection(in: buffer, includeText: false) ?? .file("", path: buffer.displayName)
-                return ChatSuggestion(id: entry.id, label: label) {
-                    self.editorContext(buffer) ?? fallback
-                }
+            let canonical = FileNode.canonical(url)
+            let path = chatPath(for: url)
+            if let shown = hostFile(shownBy: entry) {
+                let label = ChatAttachment(kind: .changes, title: "Remote · \(canonical.lastPathComponent)", text: "", path: path)
+                return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
+                    await self.hostFileChatContext(shown.file, mode: shown.mode, title: label.title)
+                })
             }
-            return ChatSuggestion(id: entry.id, label: fallback) { fallback }
+            if mode == .staged || mode == .unstaged || mode == .comparison || mode == .conflicts {
+                let label = ChatAttachment(kind: .changes, title: "\(mode.chatContextPrefix) · \(canonical.lastPathComponent)", text: "", path: path)
+                return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
+                    await self.fileDiffModeChatContext(url, mode: mode)
+                })
+            }
+            if FilePreviewCatalog.builtIn.descriptor(for: canonical)?.id == "image" {
+                let label = ChatAttachment(kind: .image, title: canonical.lastPathComponent, text: "", path: canonical.path)
+                return ChatSuggestion(id: entry.id, label: label, snapshot: { label }, loadSnapshot: {
+                    await self.loadFileContext(canonical) ?? fallback
+                })
+            }
+            let selection = mode == .file ? editorSelectionContext(entry, includeText: false) : nil
+            let label = selection ?? .file("", path: path)
+            return ChatSuggestion(id: entry.id, label: label, snapshot: {
+                self.editorSelectionContext(entry, includeText: true) ?? label
+            }, loadSnapshot: {
+                if selection != nil, let current = self.editorSelectionContext(entry, includeText: true) { return current }
+                return await self.loadFileContext(canonical) ?? fallback
+            })
 
         case .mainFolder, .referenceFolder, .folder:
             let label = ChatAttachment(kind: .pane, title: entry.title, text: "", path: entry.url.map(chatPath(for:)))
             return ChatSuggestion(id: entry.id, label: label) {
                 self.folderChatContext(for: entry)
-            }
-
-        case .github:
-            let title: String
-            if let pr = gitHub.pullRequest {
-                title = "GitHub · PR #\(pr.number)"
-            } else if let repo = gitHub.repository {
-                title = "GitHub · \(repo.owner)/\(repo.name)"
-            } else {
-                title = "GitHub"
-            }
-            let label = ChatAttachment(kind: .pane, title: title, text: "")
-            return ChatSuggestion(id: entry.id, label: label) {
-                self.gitHubPaneChatContext()
-            }
-
-        case .worktrees:
-            let title = git.map { "Worktrees (\($0.worktrees.count))" } ?? "Worktrees"
-            let label = ChatAttachment(kind: .pane, title: title, text: "")
-            return ChatSuggestion(id: entry.id, label: label) {
-                self.worktreesChatContext()
             }
 
         case .chat:
@@ -228,22 +199,16 @@ extension WorkspaceWindowModel {
                 self.outputChatContext(entry) ?? self.configuredTaskChatContext(for: entry) ?? fallback
             }
 
-        case .tasksEditor:
-            let label = ChatAttachment(kind: .pane, title: "Tasks Configuration", text: "")
-            return ChatSuggestion(id: entry.id, label: label) {
-                self.tasksEditorChatContext()
-            }
-
         case .find:
-            let label = findViewState.results.isEmpty
+            let label = chatFind.results.isEmpty
                 ? ChatAttachment(kind: .findResults, title: "Find", text: "")
-                : ChatAttachment(kind: .findResults, title: "Find “\(findViewState.currentQuery.pattern)”", text: "")
+                : ChatAttachment(kind: .findResults, title: "Find “\(chatFind.currentQuery.pattern)”", text: "")
             return ChatSuggestion(id: entry.id, label: label) {
                 self.findChatContext() ?? ChatAttachment(kind: .findResults, title: "Find", text: "Find in Files: no results.")
             }
 
         case .problems:
-            let count = problemCount
+            let count = contextProblemCount
             let label = count == 0
                 ? ChatAttachment(kind: .problems, title: "Problems", text: "")
                 : ChatAttachment(kind: .problems, title: count == 1 ? "1 Problem" : "\(count) Problems", text: "")
@@ -252,7 +217,7 @@ extension WorkspaceWindowModel {
             }
 
         case .help:
-            let topic = guideLibrary.topics.first { $0.id == guideLibrary.selection } ?? guideLibrary.topics.first
+            let topic = chatGuide.topics.first { $0.id == chatGuide.selection } ?? chatGuide.topics.first
             let title = topic.map { "Help · \($0.title)" } ?? "Pre Help"
             let label = ChatAttachment(kind: .helpTopic, title: title, text: "")
             return ChatSuggestion(id: entry.id, label: label) {
@@ -271,17 +236,14 @@ extension WorkspaceWindowModel {
                 self.settingsChatContext()
             }
 
-        case .home:
-            let label = ChatAttachment(kind: .pane, title: "Home", text: "")
-            return ChatSuggestion(id: entry.id, label: label) {
-                self.homeChatContext()
-            }
+        case .github, .worktrees, .tasksEditor, .home:
+            return otherChatSuggestion(entry)
 
         case .popupLauncher: return nil
         case .recentlyClosed:
-            return ChatSuggestion(id: entry.id, label: fallback) {
-                self.recentlyClosedChatContext(for: entry)
-            }
+            return ChatSuggestion(id: entry.id, label: fallback, snapshot: { fallback }, loadSnapshot: {
+                await self.recentlyClosedChatContext(for: entry)
+            })
         }
     }
 }

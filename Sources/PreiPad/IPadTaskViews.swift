@@ -189,6 +189,7 @@ struct IPadTaskView: View {
                 onStop: { model.stopTask(run.id) },
                 onRerun: { model.rerunTask(run.id) },
                 onShowProblems: { model.showProblems() },
+                onSelect: { model.noteOutputSelection($0, in: run.id) },
                 onEditTasks: tasksFileURL.map { _ in {
                     guard let entry = model.workspaceTasksEntry() else { return }
                     model.openFromView(entry, inPopup: inPopup)
@@ -381,6 +382,7 @@ private struct TaskOutputText: UIViewRepresentable {
     let onStop: () -> Void
     let onRerun: () -> Void
     let onShowProblems: () -> Void
+    let onSelect: (String?) -> Void
     let onEditTasks: (() -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -413,6 +415,7 @@ private struct TaskOutputText: UIViewRepresentable {
         context.coordinator.onStop = onStop
         context.coordinator.onRerun = onRerun
         context.coordinator.onShowProblems = onShowProblems
+        context.coordinator.onSelect = onSelect
         context.coordinator.onEditTasks = onEditTasks
         guard view.text != text else { return }
         let atEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 24
@@ -428,6 +431,8 @@ private struct TaskOutputText: UIViewRepresentable {
         }
     }
 
+    static func dismantleUIView(_ view: FindTextView, coordinator: Coordinator) { coordinator.onSelect(nil) }
+
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, UITextViewDelegate {
         weak var find: TextFindController?
         var detectLink: (String) -> DetectedOutputLink? = { _ in nil }
@@ -438,6 +443,7 @@ private struct TaskOutputText: UIViewRepresentable {
         var onStop: () -> Void = {}
         var onRerun: () -> Void = {}
         var onShowProblems: () -> Void = {}
+        var onSelect: (String?) -> Void = { _ in }
         var onEditTasks: (() -> Void)?
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
@@ -452,7 +458,11 @@ private struct TaskOutputText: UIViewRepresentable {
             }
         }
 
-        func textViewDidChangeSelection(_ textView: UITextView) { find?.selectionDidChange() }
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            find?.selectionDidChange()
+            let range = textView.selectedRange
+            onSelect(range.length > 0 ? (textView.text as NSString).substring(with: range) : nil)
+        }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {

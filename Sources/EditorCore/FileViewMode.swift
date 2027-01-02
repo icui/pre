@@ -28,6 +28,16 @@ public enum FileViewMode: String, CaseIterable, Sendable {
         }
     }
 
+    /// Shown, and attached to a chat, when a Git view has nothing in it.
+    public var emptyMessage: String {
+        switch self {
+        case .conflicts: "No conflicts."
+        case .staged: "No staged changes."
+        case .unstaged: "No unstaged changes."
+        default: "No differences."
+        }
+    }
+
     /// Short label shown on a file's sidebar row when it is in a non-default mode; nil for `.file`.
     public var sidebarLabel: String? {
         switch self {

@@ -276,6 +276,24 @@ public struct PinnedChatContext: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
+public extension ChatSession {
+    /// Keeps a snapshot for the chat's next messages, in place of the ones it replaces.
+    mutating func pinContext(_ attachment: ChatAttachment, source: SmartEntry.ID? = nil) {
+        let index = pinnedContext.firstIndex { attachment.replaces($0.attachment) }
+        let pin = PinnedChatContext(attachment: attachment, source: source ?? index.flatMap { pinnedContext[$0].source })
+        pinnedContext.removeAll { attachment.replaces($0.attachment) }
+        pinnedContext.insert(pin, at: index ?? pinnedContext.endIndex)
+    }
+}
+
+public extension ChatAttachment {
+    /// Whether this makes `other` redundant: the same content, perhaps captured again, or an earlier copy of
+    /// the same file. Different excerpts of one file stay side by side.
+    func replaces(_ other: ChatAttachment) -> Bool {
+        id == other.id || (kind == other.kind && path == other.path && (kind == .file || (title == other.title && text == other.text)))
+    }
+}
+
 /// Where a chat's agent runs. Fixed by the chat's first message: changing Run on later affects only
 /// new chats.
 public struct ChatPlace: Codable, Equatable, Sendable {

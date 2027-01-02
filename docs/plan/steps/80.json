@@ -11,8 +11,8 @@
   "order" : 280,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "deferred",
   "title" : "Add reference folders to iPad projects",
-  "updatedAt" : "2027-01-02T03:30:10.363Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2027-01-02T03:54:54.982Z",
+  "updatedBy" : "human"
 }

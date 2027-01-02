@@ -1,8 +1,9 @@
 import EditorCore
 import Foundation
-import PreHostUI
+import PreHostClient
+import PreWorkspaceUI
 
-extension WorkspaceWindowModel {
+public extension ChatContextSource {
     /// Bounded metadata, file stat, and diff for a Git commit entry (`git-commit/<hash>`).
     func gitCommitChatContext(for entry: SmartEntry) async -> ChatAttachment {
         let hash = String(entry.id.dropFirst("git-commit/".count))
@@ -33,7 +34,7 @@ extension WorkspaceWindowModel {
         } catch {
             text += "\nDiff unavailable: " + error.localizedDescription
         }
-        return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text))
+        return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), origin: localOrigin())
     }
 
     func commitContextTitle(for entry: SmartEntry, shortHash: String? = nil) -> String {
@@ -48,24 +49,81 @@ extension WorkspaceWindowModel {
     func runDiffChatContext(for ref: SmartEntry.RunDiffRef) -> ChatAttachment {
         let name = (ref.path as NSString).lastPathComponent
         let title = "Run Diff · \(name)"
-        guard let review = chats.session(ref.chatID)?.reviews.first(where: { $0.id == ref.reviewID }),
+        guard let session = chats.session(ref.chatID), let review = session.reviews.first(where: { $0.id == ref.reviewID }),
               let change = review.changes.first(where: { $0.path == ref.path }) else {
             return ChatAttachment(kind: .changes, title: title, text: "Run diff for \(ref.path) is unavailable.", path: ref.path)
         }
-        return changeAttachment(change, title: title)
+        return changeAttachment(change, title: title).from(runOrigin(session))
     }
 
-    /// What a host changed in a file, or the text of one it didn't, as the open pane last loaded it.
-    func hostFileChatContext(_ ref: SmartEntry.HostFile, title: String) -> ChatAttachment {
-        guard let change = hostChanges.shownChange(for: ref) else {
-            if let text = hostChanges.readText(of: ref) {
-                let host = ExecutionHostsModel.shared.list.hosts.first { $0.id == ref.host }?.name ?? "the host"
-                let branch = ref.branch.map { " (branch \($0))" } ?? ""
-                return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded("File on \(host)\(branch): \(ref.path)\n\n\(text)"), path: ref.path)
+    /// A file on a host as `mode` shows it: what the host changed in it, or its text. One without changes gives its text. Uses what an open pane loaded, else asks the host.
+    func hostFileChatContext(_ ref: SmartEntry.HostFile, mode: FileViewMode, title: String) async -> ChatAttachment {
+        func shownChange() -> RunFileChange? { mode == .hostChanges ? hostChanges.shownChange(for: ref) : nil }
+        let host = hostProfile(ref.host), name = host?.name ?? "the host"
+        if shownChange() == nil, hostChanges.readText(of: ref) == nil,
+           let sync = chatBranches, let root = git?.root, let host {
+            if mode == .hostChanges, let branch = ref.branch {
+                if ref.place.flatMap({ hostChanges.lists[$0] }) == nil { await hostChanges.refresh(branch, sync: sync, root: root, host: host) }
+                await hostChanges.load(ref.path, in: branch, sync: sync, root: root, host: host)
             }
-            return ChatAttachment(kind: .changes, title: title, text: "Remote diff for \(ref.path) is unavailable.", path: ref.path)
+            if shownChange() == nil, !ref.isBinaryPreview {
+                await hostChanges.readFile(ref, sync: sync, root: root, host: host)
+            }
         }
-        return changeAttachment(change, title: title)
+        // The text is read by itself, so it isn't tied to the list's snapshot.
+        if let change = shownChange() {
+            let list = ref.place.flatMap { hostChanges.lists[$0] }
+            return changeAttachment(change, title: title)
+                .from(hostOrigin(name, branch: ref.branch, detail: list.map { "uncommitted changes since \($0.baseline.prefix(7)), snapshot \($0.revision.value.prefix(7))" }))
+        }
+        let origin = hostOrigin(name, branch: ref.branch)
+        if let text = hostChanges.readText(of: ref) {
+            return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded("File: \(ref.path)\n\n\(text)"), path: ref.path, origin: origin)
+        }
+        return ChatAttachment(kind: .changes, title: title, text: "The host’s version of \(ref.path) is unavailable as text.", path: ref.path, origin: origin)
+    }
+
+    func hostFileContextTitle(_ ref: SmartEntry.HostFile, mode: FileViewMode) -> String {
+        "\(mode == .hostChanges ? ref.entry.detail ?? mode.rawValue : mode.rawValue) · \((ref.path as NSString).lastPathComponent)"
+    }
+
+    /// Changes here, and those hosts have on the branch checked out here.
+    var uncommittedChangeCount: Int { (git?.status.changes.count ?? 0) + checkedOutHostChanges.reduce(0) { $0 + $1.list.count } }
+
+    private var checkedOutHostChanges: [(place: HostBranchPlace, list: HostChangeList)] {
+        guard let branch = git?.checkedOutBranch else { return [] }
+        return hostChanges.lists.filter { $0.key.branch == branch && $0.value.count > 0 }.map { ($0.key, $0.value) }
+            .sorted { $0.place.host.uuidString < $1.place.host.uuidString }
+    }
+
+    /// Bounded summary and diff of uncommitted Git changes, or nil when clean. A host's are listed without contents.
+    func gitChangesChatContext() async -> ChatAttachment? {
+        guard let git, let service = gitService else { return nil }
+        let changes = git.status.changes, count = uncommittedChangeCount
+        guard count > 0 else { return nil }
+        var text = "Branch: \(git.status.branch)"
+        for (place, list) in checkedOutHostChanges {
+            text += "\n\nChanged files on \(hostProfile(place.host)?.name ?? "a host") (\(list.count), since \(list.baseline.prefix(7)), contents not included):\n"
+                + list.entries.prefix(30).map { "\($0.code) \($0.path) (+\($0.added) -\($0.removed))" }.joined(separator: "\n")
+            if list.count > 30 { text += "\n[\(list.count - 30) more file paths omitted]" }
+        }
+        if !changes.isEmpty {
+            let summaryLines = changes.prefix(30).map { "[\($0.index)\($0.worktree)] \($0.path)" }
+            var patch = ""
+            var diffProblem: String?
+            do { patch = String(decoding: try await service.summary(.sinceHead).patch, as: UTF8.self) }
+            catch { diffProblem = error.localizedDescription }
+            let budgetedDiff = CommitDiffBudgeter.budget(patch, maxTotalChars: 6000)
+            text += (checkedOutHostChanges.isEmpty ? "\n" : "\n\nOn this device:\n") + "Changed files (\(changes.count)):\n" + summaryLines.joined(separator: "\n")
+            if changes.count > summaryLines.count {
+                text += "\n[\(changes.count - summaryLines.count) more file paths omitted]"
+            }
+            text += "\n\nSnapshot captured when attached. Diff excerpt may omit files or hunks. Untracked file contents are not included; binary changes have no text diff."
+            if git.head == nil { text += " Before the first commit, the diff includes staged changes only." }
+            if let diffProblem { text += "\nDiff unavailable: " + diffProblem }
+            if !budgetedDiff.isEmpty { text += "\n\nDiff:\n" + budgetedDiff }
+        }
+        return ChatAttachment(kind: .changes, title: "Uncommitted Changes (\(count))", text: ChatAttachment.bounded(text), origin: localOrigin())
     }
 
     private func changeAttachment(_ change: RunFileChange, title: String) -> ChatAttachment {
@@ -87,16 +145,15 @@ extension WorkspaceWindowModel {
         let isBranchDiff = entry.detail == SmartEntry.branchDiffDetail || entry.id.hasPrefix(SmartEntry.branchDiffPrefix)
         let labelPrefix = isBranchDiff ? "Branch Diff" : (entry.detail ?? "Diff")
         let title = "\(labelPrefix) · \(name)"
-        guard let git else {
+        if let shown = hostFile(shownBy: entry) {
+            return await hostFileChatContext(shown.file, mode: shown.mode, title: hostFileContextTitle(shown.file, mode: shown.mode))
+        }
+        guard let git, let service = gitService else {
             return ChatAttachment(kind: .changes, title: title, text: "Diff for \(entry.title) is unavailable (no Git repository).", path: entry.title)
         }
 
-        if let ref = SmartEntry.HostFile(entry.id) {
-            return hostFileChatContext(ref, title: title)
-        }
-
         if isBranchDiff {
-            let context = branchChangesContext, state = branchChangesState
+            let context = branchChangesContext, state = chatBranchChanges
             if state.base(for: context.branch) == nil { await state.refresh(context) }
             guard let base = state.base(for: context.branch) else {
                 return ChatAttachment(kind: .changes, title: title,
@@ -107,45 +164,47 @@ extension WorkspaceWindowModel {
                 ?? GitBranchDiff.File(path: entry.title, status: "M")
             var text = "Branch: \(context.branch)\nBase: \(GitBranchDiff.displayName(base))\nFile: \(entry.title) [\(file.status)]"
             do {
-                let patch = try await hostGit(at: git.root).displayPatch(.branch(file.path, original: file.original, base: base, branch: "HEAD"))
+                let patch = try await service.displayPatch(.branch(file.path, original: file.original, base: base, branch: "HEAD"))
                 text += patch.isEmpty
                     ? "\n\nNo committed changes to this file since \(GitBranchDiff.displayName(base))."
                     : "\n\nDiff:\n" + CommitDiffBudgeter.budget(String(decoding: patch, as: UTF8.self), maxTotalChars: 8000)
             } catch {
                 text += "\n\nDiff unavailable: " + error.localizedDescription
             }
-            return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), path: entry.title)
+            return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), path: entry.title, origin: localOrigin(of: git.root.appending(path: entry.title)))
         }
 
-        let (patchText, _) = await patch(entry, in: git)
-        let budgeted = CommitDiffBudgeter.budget(patchText, maxTotalChars: 8000)
-        let body = budgeted.isEmpty ? patchText : budgeted
+        let change = git.status.changes.first { $0.path == entry.title }
+        let source: GitPatchSource
+        switch entry.detail {
+        case "Untracked": source = .untracked(entry.title)
+        case "Staged": source = .staged(entry.title, original: change?.index == "R" ? change?.original : nil)
+        default: source = .unstaged(entry.title, original: change?.worktree == "R" ? change?.original : nil)
+        }
+        let body = await patchText(source, service)
         let text = "Branch: \(git.status.branch)\nScope: \(entry.detail ?? "Diff")\nFile: \(entry.title)\n\n\(body)"
-        return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), path: entry.title)
+        return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), path: entry.title, origin: localOrigin(of: git.root.appending(path: entry.title)))
     }
 
-    /// Bounded diff for a `.file` entry currently shown in a Git diff or comparison view mode.
-    func fileDiffModeChatContext(for entry: SmartEntry, mode: FileViewMode) async -> ChatAttachment? {
-        guard let url = entry.url else { return nil }
-        let path = chatPath(for: url)
-        let prefix: String
-        switch mode {
-        case .comparison: prefix = "Changes"
-        case .staged: prefix = "Staged"
-        case .conflicts: prefix = "Conflicts"
-        default: prefix = "Unstaged"
-        }
-        guard let git, let change = change(for: entry), (mode != .conflicts || change.conflicted) else {
-            return ChatAttachment(kind: .changes, title: "\(prefix) · \(url.lastPathComponent)",
-                                  text: mode.emptyMessage, path: path)
+    private func patchText(_ source: GitPatchSource, _ service: any GitService) async -> String {
+        do {
+            let patch = String(decoding: try await service.displayPatch(source).prefix(512_000), as: UTF8.self)
+            guard !patch.isEmpty else { return "No differences." }
+            let budgeted = CommitDiffBudgeter.budget(patch, maxTotalChars: 8000)
+            return budgeted.isEmpty ? patch : budgeted
+        } catch { return "Diff unavailable: " + error.localizedDescription }
+    }
+
+    /// Bounded diff for a file currently shown in a Git diff or comparison view mode.
+    func fileDiffModeChatContext(_ url: URL, mode: FileViewMode) async -> ChatAttachment {
+        let path = chatPath(for: url), title = "\(mode.chatContextPrefix) · \(url.lastPathComponent)"
+        guard let git, let service = gitService, let change = git.change(for: url), mode != .conflicts || change.conflicted else {
+            return ChatAttachment(kind: .changes, title: title, text: mode.emptyMessage, path: path)
         }
         if mode == .comparison {
-            let patchText = await filePatch(change, in: git)
-            let budgeted = CommitDiffBudgeter.budget(patchText, maxTotalChars: 8000)
-            let body = budgeted.isEmpty ? patchText : budgeted
+            let body = await patchText(.sinceHead(change.path, original: change.original, untracked: change.worktree == "?"), service)
             let text = "Branch: \(git.status.branch)\nScope: All changes since HEAD\nFile: \(change.path)\n\n\(body)"
-            return ChatAttachment(kind: .changes, title: "Changes · \(url.lastPathComponent)",
-                                  text: ChatAttachment.bounded(text), path: path)
+            return ChatAttachment(kind: .changes, title: title, text: ChatAttachment.bounded(text), path: path, origin: localOrigin(of: url))
         }
         let group: String
         switch mode {
@@ -153,8 +212,60 @@ extension WorkspaceWindowModel {
         case .conflicts: group = "Conflicts"
         default: group = change.conflicted ? "Conflicts" : (change.worktree == "?" ? "Untracked" : "Unstaged")
         }
-        let diffEntry = SmartEntry.gitDiff(group: group, path: change.path)
-        return await gitDiffChatContext(for: diffEntry)
+        return await gitDiffChatContext(for: SmartEntry.gitDiff(group: group, path: change.path))
+    }
+
+    // MARK: Selections, results and output
+
+    /// Text selected in a terminal or task view: a selection pill titled with the view's
+    /// name and a very short preview, like `zsh · “swift bui…”`.
+    func outputSelectionChatContext(_ entry: SmartEntry, text: String) -> ChatAttachment? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return ChatAttachment(kind: .selection, title: entry.title + " · " + ChatAttachment.preview(of: trimmed),
+                              text: ChatAttachment.bounded(trimmed), origin: outputOrigin(entry.id))
+    }
+
+    /// The live selection in a terminal or task view, if any.
+    func outputSelectionChatContext(_ entry: SmartEntry) -> ChatAttachment? {
+        selectedOutput(entry.id).flatMap { outputSelectionChatContext(entry, text: $0) }
+    }
+
+    /// The end of a terminal's or task's output. A task's starts with its command and result.
+    func outputChatContext(_ entry: SmartEntry) -> ChatAttachment? {
+        let run = taskRuns.run(entry.id)
+        var title = entry.title
+        let output: String
+        if let live = liveOutput(entry.id) {
+            output = live
+        } else if let history = terminalHistory.first(where: { $0.id == entry.id }) {
+            title = history.contextTitle
+            output = history.output
+        } else {
+            return nil
+        }
+        var text = ""
+        // A command can hold a whole selection, so it leaves room for the output.
+        if let run { text = "Command: \(ChatAttachment.bounded(run.resolvedCommand, limit: 2000))\nStatus: \(run.contextStatus)\n\n" }
+        let trimmed = output.trimmingCharacters(in: .newlines), room = ChatAttachment.textLimit - text.count
+        if trimmed.count > room { text += "… (earlier output omitted)\n" }
+        text += trimmed.isEmpty ? "(No output)" : String(trimmed.suffix(room))
+        return ChatAttachment(kind: run != nil ? .build : .terminal, title: (run != nil ? "Build · " : "Terminal · ") + title,
+                              text: text, origin: outputOrigin(entry.id))
+    }
+
+    /// The current Find in Files results (matched lines only), or nil with none.
+    func findChatContext() -> ChatAttachment? {
+        let state = chatFind
+        guard !state.results.isEmpty else { return nil }
+        return .findResults(state.currentQuery, results: state.results, wasTruncated: state.summary?.wasTruncated == true).from(localOrigin())
+    }
+
+    /// The window's Problems, or nil with none.
+    func problemsChatContext() -> ChatAttachment? {
+        guard contextProblemCount > 0 else { return nil }
+        let places = Set(problems.runOrder.compactMap { taskRuns.run($0)?.placeTitle }).sorted().joined(separator: ", ")
+        return .problems(problems.all, configurationErrors: configurationProblems).from(places.isEmpty ? localOrigin() : hostOrigin(places, branch: nil))
     }
 
     /// Folder path, role, and bounded top-level listing for `.mainFolder`, `.referenceFolder`, and `.folder`.
@@ -171,9 +282,11 @@ extension WorkspaceWindowModel {
         let canonical = FileNode.canonical(url)
         let displayPath = chatPath(for: canonical)
         var lines: [String] = ["\(role): \(displayPath)"]
+        #if os(macOS)
         if displayPath != canonical.path {
             lines.append("Full path: \(canonical.path)")
         }
+        #endif
         if let items = try? FileManager.default.contentsOfDirectory(
             at: canonical,
             includingPropertiesForKeys: [.isDirectoryKey, .isHiddenKey],
@@ -202,139 +315,7 @@ extension WorkspaceWindowModel {
         }
         return ChatAttachment(kind: .pane, title: entry.title,
                               text: ChatAttachment.bounded(lines.joined(separator: "\n")),
-                              path: displayPath)
-    }
-
-    /// Summary of the GitHub pane: repository, current PR (with checks and comments), and loaded PR/issue lists.
-    func gitHubPaneChatContext() -> ChatAttachment {
-        let gh = gitHub
-        let title: String
-        if let pr = gh.pullRequest {
-            title = "GitHub · PR #\(pr.number)"
-        } else if let repo = gh.repository {
-            title = "GitHub · \(repo.owner)/\(repo.name)"
-        } else {
-            title = "GitHub"
-        }
-
-        var lines: [String] = []
-        if let repo = gh.repository {
-            lines.append("Repository: \(repo.owner)/\(repo.name) (\(repo.webURL.absoluteString))")
-        } else {
-            lines.append("No GitHub repository configured for this workspace.")
-            return ChatAttachment(kind: .pane, title: title, text: lines.joined(separator: "\n"))
-        }
-        if !gh.branch.isEmpty {
-            lines.append("Branch: \(gh.branch)")
-        }
-        lines.append("Active view: \(gitHubViewState.segment.title)")
-        if let error = gh.error, !error.isEmpty {
-            lines.append("Status error: \(error)")
-        }
-
-        if let pr = gh.pullRequest {
-            lines.append("")
-            lines.append("Current Pull Request: #\(pr.number) \(pr.title)")
-            lines.append("State: \(pr.stateTitle)\(pr.isDraft ? " (Draft)" : "") · \(pr.baseRefName) ← \(pr.headRefName)")
-            if let author = pr.author { lines.append("Author: @\(author)") }
-            lines.append("URL: \(pr.url.absoluteString)")
-            if pr.checks.total > 0 {
-                lines.append("Checks: \(pr.checks.summary)")
-                let failing = pr.checks.items.filter { $0.result == .failed }
-                for check in failing.prefix(10) {
-                    let detail = check.detail.isEmpty ? "" : " — \(check.detail)"
-                    lines.append("  - Failed: \(check.name)\(detail)")
-                }
-            }
-            if !pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                lines.append("")
-                lines.append("Description:")
-                lines.append(String(pr.body.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1500)))
-            }
-            let unresolved = gh.reviewThreads.filter { !$0.isResolved }
-            if !unresolved.isEmpty {
-                lines.append("")
-                lines.append("Unresolved review threads (\(unresolved.count)):")
-                for thread in unresolved.prefix(15) {
-                    let author = thread.rootComment?.author ?? "reviewer"
-                    let body = (thread.rootComment?.body ?? "")
-                        .replacingOccurrences(of: "\n", with: " ")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    lines.append("- \(thread.locationLabel) (@\(author)): \(String(body.prefix(240)))")
-                }
-                if unresolved.count > 15 {
-                    lines.append("[\(unresolved.count - 15) more unresolved threads omitted]")
-                }
-            }
-            if !gh.conversationComments.isEmpty {
-                lines.append("")
-                lines.append("Conversation comments (\(gh.conversationComments.count)):")
-                for comment in gh.conversationComments.suffix(10) {
-                    let body = comment.body
-                        .replacingOccurrences(of: "\n", with: " ")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let review = comment.reviewStateTitle.map { " [\($0)]" } ?? ""
-                    lines.append("- @\(comment.author)\(review): \(String(body.prefix(240)))")
-                }
-            }
-        } else if gh.pullRequestLoaded {
-            lines.append("")
-            lines.append("No pull request for branch \(gh.branch).")
-        }
-
-        let lists = gitHubLists.repository == gh.repository ? gitHubLists : GitHubListsState()
-        if !lists.pullRequests.isEmpty {
-            lines.append("")
-            lines.append("Open Pull Requests (\(lists.pullRequests.count)):")
-            for pr in lists.pullRequests.prefix(20) {
-                let author = pr.author.map { " by @\($0)" } ?? ""
-                let draft = pr.isDraft ? " [Draft]" : ""
-                lines.append("- #\(pr.number)\(draft) \(pr.title) (\(pr.baseRefName) ← \(pr.headRefName))\(author)")
-            }
-            if lists.pullRequests.count > 20 {
-                lines.append("[\(lists.pullRequests.count - 20) more pull requests omitted]")
-            }
-        }
-        if !lists.issues.isEmpty {
-            lines.append("")
-            lines.append("Open Issues (\(lists.issues.count)):")
-            for issue in lists.issues.prefix(20) {
-                let labels = issue.labels.isEmpty ? "" : " [\(issue.labels.map(\.name).joined(separator: ", "))]"
-                lines.append("- #\(issue.number) \(issue.title)\(labels)")
-            }
-            if lists.issues.count > 20 {
-                lines.append("[\(lists.issues.count - 20) more issues omitted]")
-            }
-        }
-
-        return ChatAttachment(kind: .pane, title: title, text: ChatAttachment.bounded(lines.joined(separator: "\n")))
-    }
-
-    /// Summary of Git worktrees in the workspace.
-    func worktreesChatContext() -> ChatAttachment {
-        guard let git else {
-            return ChatAttachment(kind: .pane, title: "Worktrees", text: "No Git repository open.")
-        }
-        let worktrees = git.worktrees
-        let title = "Worktrees (\(worktrees.count))"
-        var lines: [String] = ["Repository root: \(git.root.path)", "Worktrees (\(worktrees.count)):"]
-        for wt in worktrees {
-            var tags: [String] = []
-            if wt.isMain { tags.append("main") }
-            if let mainFolder, wt.matches(folder: mainFolder) { tags.append("current window") }
-            if let count = git.worktreeChangeCounts[wt.path], count > 0 {
-                tags.append("\(count) uncommitted \(count == 1 ? "change" : "changes")")
-            }
-            if let locked = wt.lockedReason {
-                tags.append(locked.isEmpty ? "locked" : "locked: \(locked)")
-            }
-            if let prunable = wt.prunableReason {
-                tags.append(prunable.isEmpty ? "prunable" : "prunable: \(prunable)")
-            }
-            let suffix = tags.isEmpty ? "" : " [\(tags.joined(separator: ", "))]"
-            lines.append("- \(wt.path) · \(wt.displayRef)\(suffix)")
-        }
-        return ChatAttachment(kind: .pane, title: title, text: ChatAttachment.bounded(lines.joined(separator: "\n")))
+                              path: displayPath, origin: localOrigin(of: canonical))
     }
 
     /// Bounded transcript summary for another `.chat` smart entry.
@@ -402,53 +383,9 @@ extension WorkspaceWindowModel {
         return ChatAttachment(kind: .build, title: "Build · \(task.label)", text: lines.joined(separator: "\n"))
     }
 
-    /// Summary of workspace and global tasks configuration for `.tasksEditor`.
-    func tasksEditorChatContext() -> ChatAttachment {
-        var lines: [String] = ["Tasks Configuration"]
-        if let url = workspaceTasksURL {
-            lines.append("Workspace tasks file: \(chatPath(for: url))\(tasksCatalog.workspace.fileExists ? "" : " (not created yet)")")
-        }
-        if !tasksCatalog.workspace.tasks.isEmpty {
-            lines.append("")
-            lines.append("Workspace tasks (\(tasksCatalog.workspace.tasks.count)):")
-            for task in tasksCatalog.workspace.tasks {
-                let cwd = task.cwd.map { " (cwd: \($0))" } ?? ""
-                lines.append("- \(task.label): `\(task.commandPreview)`\(cwd)")
-            }
-        }
-        if !tasksCatalog.global.tasks.isEmpty {
-            lines.append("")
-            lines.append("Global tasks (\(tasksCatalog.global.tasks.count)):")
-            for task in tasksCatalog.global.tasks {
-                let cwd = task.cwd.map { " (cwd: \($0))" } ?? ""
-                lines.append("- \(task.label): `\(task.commandPreview)`\(cwd)")
-            }
-        }
-        if !tasksCatalog.detected.isEmpty {
-            lines.append("")
-            lines.append("Detected from build files (\(tasksCatalog.detected.count)):")
-            for task in tasksCatalog.detected {
-                lines.append("- `\(task.commandPreview)`")
-            }
-        }
-        if tasksCatalog.workspace.tasks.isEmpty && tasksCatalog.global.tasks.isEmpty && tasksCatalog.detected.isEmpty {
-            lines.append("")
-            lines.append("No tasks configured yet.")
-        }
-        let problems = tasksCatalog.problemMessages
-        if !problems.isEmpty {
-            lines.append("")
-            lines.append("Configuration issues (\(problems.count)):")
-            for message in problems {
-                lines.append("- \(message)")
-            }
-        }
-        return ChatAttachment(kind: .pane, title: "Tasks Configuration", text: ChatAttachment.bounded(lines.joined(separator: "\n")))
-    }
-
     /// Currently viewed Pre Help topic for `.help`.
     func helpGuideChatContext() -> ChatAttachment {
-        let selected = guideLibrary.topics.first { $0.id == guideLibrary.selection } ?? guideLibrary.topics.first
+        let selected = chatGuide.topics.first { $0.id == chatGuide.selection } ?? chatGuide.topics.first
         guard let topic = selected else {
             return ChatAttachment(kind: .helpTopic, title: "Pre Help", text: "Pre Help is unavailable.")
         }
@@ -524,40 +461,15 @@ extension WorkspaceWindowModel {
         return ChatAttachment(kind: .pane, title: "Settings", text: ChatAttachment.bounded(lines.joined(separator: "\n")))
     }
 
-    /// Workspace folders and recent projects summary for `.home`.
-    func homeChatContext() -> ChatAttachment {
-        var lines: [String] = ["Workspace Home"]
-        if let mainFolder {
-            lines.append("Main folder: \(mainFolder.path)")
-        } else {
-            lines.append("Main folder: None")
-        }
-        if !folders.references.isEmpty {
-            lines.append("Reference folders:")
-            for ref in folders.references {
-                lines.append("- \(ref.path)")
-            }
-        }
-        let recents = WorkspaceRegistry.shared.recents.urls
-        if !recents.isEmpty {
-            lines.append("")
-            lines.append("Recent projects (\(recents.count)):")
-            for url in recents.prefix(15) {
-                lines.append("- \(url.lastPathComponent) (\(url.path))")
-            }
-        }
-        return ChatAttachment(kind: .pane, title: "Home", text: ChatAttachment.bounded(lines.joined(separator: "\n")))
-    }
-
     /// Context for a `.recentlyClosed` entry: reads its file or folder if available, otherwise summarizes metadata.
-    func recentlyClosedChatContext(for entry: SmartEntry) -> ChatAttachment {
+    func recentlyClosedChatContext(for entry: SmartEntry) async -> ChatAttachment {
         if let url = entry.url {
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) {
                 if isDir.boolValue {
                     return folderChatContext(for: entry)
                 }
-                if let file = fileChatContext(url) {
+                if let file = await loadFileContext(url) {
                     return file
                 }
             }
@@ -566,5 +478,34 @@ extension WorkspaceWindowModel {
         return ChatAttachment(kind: .pane, title: entry.title,
                               text: "Recently closed: \(entry.title)\(detail)",
                               path: entry.url.map(chatPath(for:)))
+    }
+}
+
+private extension TerminalHistory {
+    var contextTitle: String {
+        title + " · " + directory.lastPathComponent + " · " + closed.formatted(date: .abbreviated, time: .standard)
+    }
+}
+
+extension TaskRun {
+    /// Says whether a build failed, for the agent and for on-device suggestions.
+    var contextStatus: String {
+        switch state {
+        case .running: "running"
+        case .exited(0): "succeeded"
+        case .exited(let code): "failed with exit code \(code)"
+        case .stopped: "stopped"
+        }
+    }
+}
+
+extension FileViewMode {
+    var chatContextPrefix: String {
+        switch self {
+        case .comparison: "Changes"
+        case .staged: "Staged"
+        case .conflicts: "Conflicts"
+        default: "Unstaged"
+        }
     }
 }

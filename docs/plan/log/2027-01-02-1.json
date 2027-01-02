@@ -1,0 +1,13 @@
+{
+  "archived" : false,
+  "body" : "I proposed the note for step 77, worded as above. It's waiting for you to accept or reject in Pre as proposal `p-29e7c1cb`, and the plan doesn't change until you accept it.\n\nThe note refers to code that isn't committed yet (`MacChatContext.swift` and the `RootView.swift` exclusion), so commit the step 72 work before anyone starts step 77.",
+  "createdAt" : "2027-01-02T04:25:09.294Z",
+  "id" : "2027-01-02-1",
+  "schemaVersion" : 1,
+  "stepIDs" : [
+    "72"
+  ],
+  "title" : "Attach workspace context to iPad chats",
+  "updatedAt" : "2027-01-02T04:25:09.294Z",
+  "updatedBy" : "human"
+}

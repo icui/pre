@@ -5,6 +5,7 @@ import PreCore
 import PreHostClient
 import PreHostUI
 import PreWorkspaceUI
+import UIKit
 #if canImport(PreGit)
 import PreGit
 #endif
@@ -186,6 +187,9 @@ enum RemoteBuildProbe {
             var title: String
             var place: String?
             var draft: String?
+            var suggested: [String]
+            var pinned: [ChatAttachment]
+            var sent: [String]
         }
         struct Managed: Encodable {
             var branch: String
@@ -267,7 +271,9 @@ enum RemoteBuildProbe {
         return Status(
             runs: runs, prompt: prompt, stalePrompt: model.staleDiagnosticPrompt.map { "\($0.displayPath):\($0.line)" },
             place: model.runPlace?.title, branch: model.git?.checkedOutBranch, branches: model.git?.branches ?? [], worktrees: worktrees,
-            chats: model.chats.sessions.map { .init(title: $0.title, place: model.chatPlaceTitle($0), draft: model.chatText[$0.id]) },
+            chats: model.chats.sessions.map { .init(title: $0.title, place: model.chatPlaceTitle($0), draft: model.chatText[$0.id],
+                                                       suggested: model.chatSuggestions(for: $0.id, unsent: [], pinned: $0.pinnedContext).map(\.label.title),
+                                                       pinned: $0.pinnedContext.map(\.attachment), sent: $0.messages.flatMap(\.attachments).map(\.title)) },
             review: sync?.review.map(describe), reviewProblem: sync?.review?.problem,
             question: sync?.question.map { "\($0.title) \($0.message)" }, notice: sync?.notice.map { "\($0.title): \($0.message)" },
             managed: sync?.management.map(managed),
@@ -319,6 +325,16 @@ enum RemoteBuildProbe {
                 {
                   "label": "Check",
                   "command": "echo 'BUILD_START'; sleep 4; echo \\"$PWD/Sources/App.swift:2:1: error: sample diagnostic\\"; grep -n 'struct App' Sources/App.swift",
+                  "shell": true
+                },
+                {
+                  "label": "Fail",
+                  "command": "echo \\"$PWD/Sources/App.swift:1:1: error: broken on purpose\\"; exit 3",
+                  "shell": true
+                },
+                {
+                  "label": "Long",
+                  "command": ": \(String(repeating: "x", count: 13_000)); echo 'after a long command'",
                   "shell": true
                 },
                 {
@@ -392,6 +408,8 @@ enum RemoteBuildProbe {
         case "refresh": if let host, let context { await sync?.refresh(context, on: host) }
         case "refresh_files": model.refreshContents()
         case "new_chat": model.newChat(provider: .claude)
+        case "context_show", "context_edit", "context_save", "context_attach", "context_remove", "context_reuse", "context_add":
+            await chatContext(verb, words, model, host)
         case "start_chat":
             // Fixtures only: with `PreAgentFixturesOnly` no real CLI can start.
             guard UserDefaults.standard.bool(forKey: "PreAgentFixturesOnly"), let chat = model.chats.sessions.last else { return }
@@ -405,6 +423,51 @@ enum RemoteBuildProbe {
         case "remove_hosts":
             for old in hosts.list.hosts { hosts.remove(old.id) }
             model.refreshGit()
+        default: break
+        }
+    }
+
+    /// Chat context steps, through the same calls as the pills, the sidebar menu and the picker.
+    private static func chatContext(_ verb: String, _ words: [String], _ model: IPadModel, _ host: ExecutionHostProfile?) async {
+        guard let chat = model.chats.sessions.last, let root = model.workspace?.root else { return }
+        func entry() -> SmartEntry? {
+            switch words[1] {
+            case "file": model.entry(for: root.appending(path: words[2]), isDirectory: false)
+            case "diff", "hosttext": host.map { SmartEntry.HostFile(host: $0.id, branch: words[2], path: words[3]).entry }
+            case "task": model.taskEntry(id: SmartEntry.configuredTaskID(label: words[2]))
+            case "changes": .changes(count: 0)
+            case "folder": model.mainEntry
+            case "commit": model.git?.commits.first
+            default: nil
+            }
+        }
+        switch verb {
+        case "context_show":
+            for slot in model.area.layout.slots where slot.entry != chat.id { model.close(slot.pane, collapseSlot: true) }
+            // In a pane: opening something beside a popup would dismiss it, and an empty chat with it.
+            if model.area.layout.pane(containing: chat.id) == nil { model.open(chat.entry, asPopup: false) }
+            if let entry = entry() {
+                if words[1] == "hosttext" { model.hostModes[entry.id] = .hostFile }
+                model.open(entry, splitting: .right)
+            }
+        case "context_edit":
+            // Types a line at the top of an open file and selects it, without saving.
+            let url = root.appending(path: words[1]), line = words.dropFirst(2).joined(separator: " ")
+            let binding = model.binding(for: url)
+            binding.wrappedValue = line + "\n" + binding.wrappedValue
+            try? await Task.sleep(for: .milliseconds(600))
+            func views(_ view: UIView) -> [UITextView] { ((view as? UITextView).map { [$0] } ?? []) + view.subviews.flatMap(views) }
+            let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            window.map(views)?.first { $0.text.hasPrefix(line) }?.selectedRange = NSRange(location: 0, length: (line as NSString).length)
+        case "context_save": _ = await model.saveAsync(root.appending(path: words[1]))
+        case "context_attach":
+            guard let suggestion = model.chatSuggestions(for: chat.id, unsent: [], pinned: chat.pinnedContext).first else { return }
+            model.pin(await suggestion.capture(), to: chat.id, source: suggestion.id)
+        case "context_add": if let entry = entry() { model.addToContext(entry, of: chat.id) }
+        case "context_remove":
+            if let pin = chat.pinnedContext.first(where: { $0.attachment.title.contains(words[1]) }) { model.removeAttachment(pin.attachment, from: chat.id) }
+        case "context_reuse":
+            if let sent = chat.messages.flatMap(\.attachments).first(where: { $0.title.contains(words[1]) }) { model.pin(sent, to: chat.id) }
         default: break
         }
     }
