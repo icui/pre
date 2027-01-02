@@ -100,8 +100,8 @@ public struct CodexChatAdapter: ChatAdapter {
                 continuation.yield(.userInputResolved(id: id))
                 return true
             }
-            control.onSteer { draft in
-                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"),
+            control.onSteer { draft, help in
+                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, help: help, resumeSessionID: "steer"),
                                                      imagePaths: true)
                 return connection.steer(turn, text)
             }

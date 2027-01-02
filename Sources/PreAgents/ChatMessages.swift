@@ -41,13 +41,23 @@ public struct ChatAttachment: Identifiable, Hashable, Codable, Sendable {
     public var text: String
     /// The file the context came from, relative to the main folder when inside it.
     public var path: String?
+    /// Where and when the snapshot was taken, such as `iPad · main at 1a2b3c4 · unsaved edits · …`.
+    /// The agent sees it too: its own copy, often on another machine, may differ.
+    public var origin: String?
 
-    public init(id: UUID = UUID(), kind: Kind, title: String, text: String, path: String? = nil) {
+    public init(id: UUID = UUID(), kind: Kind, title: String, text: String, path: String? = nil, origin: String? = nil) {
         self.id = id
         self.kind = kind
         self.title = title
         self.text = text
         self.path = path
+        self.origin = origin
+    }
+
+    public func from(_ origin: String?) -> ChatAttachment {
+        var copy = self
+        copy.origin = origin
+        return copy
     }
 
     /// The most text one attachment may carry; longer selections and files are cut here.

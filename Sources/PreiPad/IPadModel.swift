@@ -154,6 +154,10 @@ final class IPadModel: ObservableObject {
     }
     /// Each editor's last cursor or selection (UTF-16), for `${line}`, `${column}` and `${selection}`.
     var editorSelections: [URL: NSRange] = [:]
+    /// Text selected in each task's output (IPadChatContext.swift).
+    var outputSelections: [SmartEntry.ID: String] = [:]
+    var lastChatSelection: ChatAttachment?
+    var chatSelectionRefresh: Task<Void, Never>?
     weak var hosts: HostsModel? {
         didSet {
             #if canImport(PreGit)

@@ -783,16 +783,35 @@ public struct ChatEmptyStateHeader: View {
 public struct ChatCompactAttachmentPill: View {
     public let attachment: ChatAttachment
     let isPinned: Bool
+    let onInclude: (() -> Void)?
     public let onRemove: (() -> Void)?
 
     /// `isPinned` marks one that goes with every message until it's removed.
-    public init(attachment: ChatAttachment, isPinned: Bool = false, onRemove: (() -> Void)? = nil) {
+    /// With `onInclude` it's a dashed suggestion from an open pane, not attached until tapped.
+    public init(attachment: ChatAttachment, isPinned: Bool = false, onRemove: (() -> Void)? = nil, onInclude: (() -> Void)? = nil) {
         self.attachment = attachment
         self.isPinned = isPinned
+        self.onInclude = onInclude
         self.onRemove = onRemove
     }
 
     public var body: some View {
+        if let onInclude {
+            Button(action: onInclude) {
+                pill.foregroundStyle(.secondary)
+                    .overlay {
+                        Capsule().strokeBorder(Color.secondary.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    }
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Include \(attachment.title)")
+        } else {
+            pill
+        }
+    }
+
+    private var pill: some View {
         HStack(spacing: 4) {
             if attachment.kind == .image, let path = attachment.path {
                 ChatImageThumbnail(path: path, maxPixelSize: 64)
@@ -821,7 +840,7 @@ public struct ChatCompactAttachmentPill: View {
         .font(.callout)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
-        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+        .background(Capsule().fill(Color.secondary.opacity(onInclude == nil ? 0.15 : 0.05)))
     }
 
     private var symbol: String {

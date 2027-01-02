@@ -142,7 +142,7 @@ extension WorkspaceWindowModel: RemoteChatCoordinator {
         chats.update(id) {
             if $0.place == nil { $0.place = place }
             if retryHistory == nil {
-                $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" })
+                $0.send(draft, helpTopic: help?.label)
                 messageID = $0.messages.last?.id
             } else {
                 $0.run.isRunning = true

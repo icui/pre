@@ -108,7 +108,7 @@ public enum HostChatInput: Codable, Equatable, Sendable {
     case approval(id: String, decision: AgentApprovalDecision, session: String?, account: AgentAccountBinding)
     case userInput(id: String, response: AgentUserInputResponse, session: String?, account: AgentAccountBinding)
     /// A message typed mid-reply. `staleAnswer` when the turn can't take it.
-    case steer(ChatDraft, images: [HostChatTurn.Image])
+    case steer(ChatDraft, help: HelpPassage?, images: [HostChatTurn.Image])
 }
 
 extension ChatDraft {

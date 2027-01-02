@@ -255,6 +255,7 @@ public enum AgentPromptBuilder {
             let isFile = attachment.kind == .file || attachment.kind == .selection
             let path = isFile ? attachment.path.flatMap { $0.isEmpty ? nil : $0 } : nil
             let header = "[\(attachment.kind.rawValue): \(path.map { attachment.kind == .selection ? attachment.title + " in " + $0 : $0 } ?? attachment.title)]"
+                + (attachment.origin.map { "\nSnapshot from: " + $0 } ?? "")
             if let path, attachment.kind == .file, attachment.text.isEmpty {
                 attached.append(header + "\nNot included as text; open `\(path)` to read it.")
                 continue

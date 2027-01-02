@@ -12,11 +12,13 @@ To switch accounts, choose a [host profile](#remote-host-profiles) under **Setti
 
 Press Return to send your message, or Shift-Return on a hardware keyboard to start a new line. Touch and hold a message or reply to select part of its text and copy it. In a table, touch and hold a cell to copy the whole cell.
 
-Open a file, return to the chat and tap **+** beside the message field to pin a copy of its text. You can also touch and hold a file in the sidebar and choose **Add to Context**. Tap **×** on the pill to remove it. To attach something from an earlier message, touch and hold its pill and choose **Use Again**.
+Files, diffs, tasks and other panes open beside the chat appear as dashed pills. Tap one to attach its current contents. Select text in an editor, terminal or task output first to attach only that. Tap **+** beside the message field for everything in [the context picker](#which-chat-receives-it), or touch and hold any sidebar entry and choose **Add to Context**. Tap **×** on a pill to remove it. To attach something from an earlier message, touch and hold its pill and choose **Use Again**.
+
+Each attachment records [where it came from](#where-a-snapshot-came-from). Touch and hold its pill to see that.
 
 To send an image, copy it, then press **⌘V** in the message field, or touch and hold the field and choose **Paste**. See [Images](#images).
 
-To attach a [skill](#skills), tap **+ → Attach Skill**, or type `/` at the start of a message or a new line and tap a match. With a hardware keyboard, use ↑ or ↓ to move the highlight, Tab or Return to attach and Escape to dismiss the list. On iPad, Pre offers its bundled skills, the project's own, and those [installed on the host](#skills-installed-for-a-cli) for the chat's agent.
+To attach a [skill](#skills), tap **+** and choose it, or type `/` at the start of a message or a new line and tap a match. With a hardware keyboard, use ↑ or ↓ to move the highlight, Tab or Return to attach and Escape to dismiss the list. On iPad, Pre offers its bundled skills, the project's own, and those [installed on the host](#skills-installed-for-a-cli) for the chat's agent.
 
 Send another message during a reply to add it to the reply (Codex and Antigravity) or queue it (Claude Code). Use **Allow** or **Deny** when asked, or **Stop** to interrupt the reply. A second editing chat waits for the first unless you choose **Send Now**.
 
@@ -61,6 +63,10 @@ When you press ⌘K with text selected in an editor, terminal, or build—or whi
 Right-click a sidebar entry—or an entry in the History or Changes pane—and choose **Add to Context** to pin its current snapshot. This also works when the entry is closed. See [Which chat receives it](#which-chat-receives-it).
 
 Right-click in an editor, on a Find match, or on a Problems row and choose **Add to Chat**.
+
+### Where a snapshot came from
+
+An attached file, selection, diff, output or result says where it was captured and when: this device or the host, the branch and commit, and any uncommitted or unsaved edits, such as `iPad · branch main at 1a2b3c4 · unsaved edits`. The agent gets this line too, because its own copy may differ. On Mac, point at the pill to see it. Changes on a host are attached from the host; **Changes** lists their files without contents, so open one to attach its diff, or its text from **Remote File**. A diff from a reply's **Changed files** names the chat and where it works. Attaching a file again replaces the earlier copy.
 
 ### Which chat receives it
 

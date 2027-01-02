@@ -13,6 +13,8 @@ struct IPadChat: View {
     let id: String
     @StateObject private var navigator = ChatNavigator()
     @State private var choosingModel = false
+    /// `-PreiPadContextPicker YES` (simulator checks only, see docs/TEMPORARY.md) starts with it open.
+    @State private var choosingContext = UserDefaults.standard.bool(forKey: "PreiPadContextPicker")
     @State private var slashIndex = 0
     @State private var slashDismissed = false
     /// The transcript stays at its end as output arrives, until the person scrolls up.
@@ -249,6 +251,7 @@ struct IPadChat: View {
                         ChatCompactAttachmentPill(attachment: attachment)
                             .contextMenu {
                                 Button("Use Again", systemImage: "pin") { model.pin(attachment, to: id) }
+                                attachmentOrigin(attachment)
                             }
                     }
                     if let topic = message.helpTopic {
@@ -332,11 +335,12 @@ struct IPadChat: View {
         let matches = slashDismissed ? [] : session.slashMatches(in: text, catalog: skills)
         let selected = matches.isEmpty ? nil : matches[min(slashIndex, matches.count - 1)]
         let images = model.chatImages[id] ?? []
+        let suggestions = model.chatSuggestions(for: id, unsent: images, pinned: session.pinnedContext)
         let isPasting = model.pastingImages[id] != nil
         let isChoosingSkill = text.slashLine.hasPrefix("/")
         let refreshKey = "\(choosingModel)|\(host.id.uuidString)|\(profileName ?? "")|\(session.provider.rawValue)"
         return VStack(alignment: .leading, spacing: 8) {
-            if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty || !images.isEmpty || isPasting {
+            if !session.pinnedContext.isEmpty || !session.pinnedSkills.isEmpty || !images.isEmpty || isPasting || !suggestions.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session.pinnedSkills, id: \.self) { name in
@@ -347,19 +351,25 @@ struct IPadChat: View {
                             }
                         }
                         ForEach(session.pinnedContext) { pin in
-                            ChatCompactAttachmentPill(attachment: pin.attachment, isPinned: true) {
+                            ChatCompactAttachmentPill(attachment: pin.attachment, isPinned: true, onRemove: {
                                 model.removeAttachment(pin.attachment, from: id)
-                            }
+                            })
+                            .contextMenu { attachmentOrigin(pin.attachment) }
                         }
                         ForEach(images) { image in
-                            ChatCompactAttachmentPill(attachment: image) {
+                            ChatCompactAttachmentPill(attachment: image, onRemove: {
                                 model.removeAttachment(image, from: id)
-                            }
+                            })
                             .contextMenu {
                                 Button("Pin to This Chat", systemImage: "pin") { model.pin(image, to: id) }
                             }
                         }
                         if isPasting { ProgressView().controlSize(.small).accessibilityLabel("Adding image") }
+                        ForEach(suggestions) { suggestion in
+                            ChatCompactAttachmentPill(attachment: suggestion.label, onInclude: {
+                                Task { model.pin(await suggestion.capture(), to: id, source: suggestion.id) }
+                            })
+                        }
                     }
                 }
             }
@@ -367,7 +377,7 @@ struct IPadChat: View {
                 ChatSkillMatches(matches: matches, selected: selected.id, rowHeight: 36, choose: chooseSlashSkill)
             }
             ChatComposerLayout(geometry: ChatComposerGeometry(rowHeight: Self.rowHeight)) {
-                addContextButton(session.attachableSkills(skills))
+                addContextButton(unsent: images)
                 IPadChatField(text: Binding(
                     get: { model.chatText[id] ?? "" },
                     set: {
@@ -428,35 +438,28 @@ struct IPadChat: View {
         return true
     }
 
-    private func addContextButton(_ skills: [AgentSkill]) -> some View {
-        Menu {
-            if !skills.isEmpty {
-                Menu("Attach Skill", systemImage: "sparkles") {
-                    ForEach(skills) { skill in
-                        Button(skill.name) { update { $0.pinSkill(skill.name) } }
-                    }
-                }
-            }
-            Section("Pin an open file") {
-                ForEach(model.buffers.keys.sorted(by: { $0.path < $1.path }), id: \.self) { url in
-                    if let path = model.relativePath(for: url), let buffer = model.buffers[url] {
-                        Button(path) {
-                            let file = ChatAttachment(kind: .file, title: url.lastPathComponent,
-                                text: ChatAttachment.bounded(buffer.text), path: path)
-                            model.pin(file, to: id)
-                        }
-                    }
-                }
-                if !model.buffers.keys.contains(where: { model.relativePath(for: $0) != nil }) {
-                    Text("Open a project file to pin it here.")
-                }
-            }
-        } label: {
+    /// Where a snapshot was taken, which the agent is told too.
+    @ViewBuilder
+    private func attachmentOrigin(_ attachment: ChatAttachment) -> some View {
+        if let origin = attachment.origin { Section(origin) { Text(attachment.path ?? attachment.title) } }
+    }
+
+    private func addContextButton(unsent: [ChatAttachment]) -> some View {
+        Button { choosingContext = true } label: {
             Image(systemName: "plus.circle")
                 .font(.title3)
         }
         .foregroundStyle(.secondary)
         .accessibilityLabel("Add Context or Skill")
+        .popover(isPresented: $choosingContext, arrowEdge: .bottom) {
+            ChatContextPicker(window: model, chatID: id, draft: model.chatText[id] ?? "", unsent: unsent, pick: { attachment in
+                choosingContext = false
+                model.pin(attachment, to: id)
+            }, pickSkill: { skill in
+                choosingContext = false
+                update { $0.pinSkill(skill.name) }
+            })
+        }
     }
 
     private func composerPickers(_ session: ChatSession, profileName: String?) -> some View {

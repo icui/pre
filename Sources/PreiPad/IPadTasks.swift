@@ -272,7 +272,10 @@ extension IPadModel {
 
     func noteSelection(_ range: NSRange, in url: URL) {
         guard buffers[url] != nil else { return }
+        let hadSelection = (editorSelections[url]?.length ?? 0) > 0
         editorSelections[url] = range
+        guard hadSelection || range.length > 0 else { return }
+        chatSelectionChanged { $0.editorSelectionContext($0.entry(for: url, isDirectory: false), includeText: true) }
     }
 
     func approve(_ approval: IPadTaskApproval) {

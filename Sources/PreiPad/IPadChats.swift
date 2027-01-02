@@ -144,41 +144,11 @@ extension IPadModel: RemoteChatCoordinator {
 
     /// New Chat with File: the file's current text, unsaved edits included, is pinned to the chat.
     func newChat(with url: URL) {
-        attachment(for: url) { model, file in
-            let chat = model.addChat()
-            model.pin(file, to: chat.id)
-            model.open(chat.entry)
-        }
-    }
-
-    /// Add to Context: the same for a chat that exists.
-    func addToContext(_ url: URL, of id: String) {
-        attachment(for: url) { model, file in
-            model.pin(file, to: id)
-            if let chat = model.chats.session(id), !model.area.shownEntries.contains(id) { model.open(chat.entry) }
-        }
-    }
-
-    /// Pins `file` for the chat's next messages, replacing an earlier copy of it.
-    func pin(_ file: ChatAttachment, to id: String) {
-        chats.update(id) {
-            $0.pinnedContext.removeAll { $0.attachment.path == file.path && $0.attachment.title == file.title }
-            $0.pinnedContext.append(PinnedChatContext(attachment: file, source: nil))
-        }
-        chatImages[id]?.removeAll { $0.id == file.id }
-        saveChats()
-    }
-
-    private func attachment(for url: URL, then use: @escaping (IPadModel, ChatAttachment) -> Void) {
-        guard let path = relativePath(for: url) else { return }
-        let edited = buffers[url]?.text
         Task {
-            guard let text = await Task.detached(operation: { edited ?? (try? CoordinatedFiles.read(url).text) }).value else {
-                message = "“\(url.lastPathComponent)” can’t be read as text."
-                return
-            }
-            guard relativePath(for: url) == path else { return }
-            use(self, ChatAttachment(kind: .file, title: url.lastPathComponent, text: ChatAttachment.bounded(text), path: path))
+            guard let file = await loadFileContext(url) else { return }
+            let chat = addChat()
+            pin(file, to: chat.id)
+            open(chat.entry)
         }
     }
 
@@ -526,7 +496,7 @@ extension IPadModel: RemoteChatCoordinator {
         chats.update(id) {
             $0.writeWait = nil
             $0.queue.removeFirst()
-            $0.send(draft)
+            $0.send(draft, helpTopic: HelpContextSelector.bundled.passage(for: draft.text)?.label)
         }
         guard let sent = chats.session(id)?.messages.last else { return }
         startChat(id, draft: draft, sent: sent, history: session.messages, session: session)
@@ -562,6 +532,7 @@ extension IPadModel: RemoteChatCoordinator {
                 let planAccess = await grantPlan(to: session, over: ready.connection)
                 try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
                     account: account, executable: Self.hostExecutable(provider, settings),
+                    help: HelpContextSelector.bundled.passage(for: draft.text),
                     skills: skills, plan: planAccess, wanted: wanted)
                 chatStarts[id] = nil
                 checkpointChats()

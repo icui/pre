@@ -133,6 +133,7 @@ private extension SwiftTerm.SearchOptions {
 final class IPadTerminalView: TerminalView {
     var onFirstShown: (() -> Void)?
     var contextMenuBuilder: (() -> UIMenu?)?
+    var onSelectionChanged: (() -> Void)?
     /// Where the finger or pointer last was, for the menu that opens there.
     private var lastPoint: CGPoint?
     var pathLinkAtLastPoint: HostPathLink? { lastPoint.flatMap { pathLink(at: $0) } }
@@ -152,6 +153,11 @@ final class IPadTerminalView: TerminalView {
         if !item.leadingBarButtonGroups.isEmpty { item.leadingBarButtonGroups = [] }
         if !item.trailingBarButtonGroups.isEmpty { item.trailingBarButtonGroups = [] }
         return item
+    }
+
+    override func selectionChanged(source: Terminal) {
+        super.selectionChanged(source: source)
+        onSelectionChanged?()
     }
 
     func pathLink(at point: CGPoint) -> HostPathLink? {
@@ -405,6 +411,9 @@ extension IPadModel {
         terminal.onOpenPath = { [weak self, weak remote] link in
             guard let remote else { return }
             self?.openHostPath(link, directory: remote.terminal?.directory ?? remote.record.path, in: remote.record)
+        }
+        terminal.view.onSelectionChanged = { [weak self] in
+            self?.chatSelectionChanged { model in model.entry(id: id).flatMap { model.outputSelectionChatContext($0) } }
         }
         hostTerminals[id] = terminal
         let hostID = remote.record.hostID

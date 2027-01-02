@@ -5,15 +5,6 @@ import AppKit
 import SwiftUI
 
 extension FileViewMode {
-    var emptyMessage: String {
-        switch self {
-        case .conflicts: "No conflicts."
-        case .staged: "No staged changes."
-        case .unstaged: "No unstaged changes."
-        default: "No differences."
-        }
-    }
-
     var showChangesTitle: String {
         switch self {
         case .conflicts: "Show Conflicts"

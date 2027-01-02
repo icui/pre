@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "todo",
   "title" : "Choose an iPad task destination for one run",
-  "updatedAt" : "2027-01-02T03:30:10.172Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2027-01-02T03:51:39.392Z",
+  "updatedBy" : "human"
 }

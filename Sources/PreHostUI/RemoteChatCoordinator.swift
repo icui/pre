@@ -198,14 +198,15 @@ public extension RemoteChatCoordinator {
             restoreToComposer([draft], in: id)
             return
         }
+        let help = HelpContextSelector.bundled.passage(for: draft.text)
         chats.update(id) { $0.pendingSteer = draft }
         checkpointChats()
         Task { [weak self] in
-            let outcome = await remote.steer(draft, folder: folder, workspace: root)
+            let outcome = await remote.steer(draft, help: help, folder: folder, workspace: root)
             guard let self, chatWorkspace == root, chats.session(id)?.pendingSteer == draft else { return }
             switch outcome {
             case .taken:
-                chats.update(id) { $0.pendingSteer = nil; $0.steer(draft) }
+                chats.update(id) { $0.pendingSteer = nil; $0.steer(draft, helpTopic: help?.label) }
             case .refused:
                 chats.update(id) { $0.pendingSteer = nil; $0.queue.insert(draft, at: 0) }
             case .unknown:

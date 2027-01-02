@@ -87,7 +87,7 @@ public final class ChatTurnControl: @unchecked Sendable {
     private let lock = NSLock()
     private var handler: (@Sendable (String, AgentApprovalDecision) -> Bool)?
     private var userInputHandler: (@Sendable (String, AgentUserInputResponse) -> Bool)?
-    private var steerHandler: (@Sendable (ChatDraft) -> Bool)?
+    private var steerHandler: (@Sendable (ChatDraft, HelpPassage?) -> Bool)?
 
     public init(permission: AgentPermissionLevel = .ask, skills: [String] = [],
                 account: AgentAccountBinding = .local()) {
@@ -139,7 +139,7 @@ public final class ChatTurnControl: @unchecked Sendable {
     }
 
     /// Set by adapters whose running turn can take another message (Antigravity / Codex steering).
-    public func onSteer(_ handler: (@Sendable (ChatDraft) -> Bool)?) {
+    public func onSteer(_ handler: (@Sendable (ChatDraft, HelpPassage?) -> Bool)?) {
         lock.lock()
         steerHandler = handler
         lock.unlock()
@@ -152,11 +152,11 @@ public final class ChatTurnControl: @unchecked Sendable {
         return steerHandler != nil
     }
 
-    /// Sends `draft` into the running turn; false when the chat should queue it instead.
-    public func steer(_ draft: ChatDraft) -> Bool {
+    /// Sends `draft`, with the Help passage chosen for it, into the running turn; false when the chat should queue it instead.
+    public func steer(_ draft: ChatDraft, help: HelpPassage? = nil) -> Bool {
         lock.lock()
         let handler = steerHandler
         lock.unlock()
-        return handler?(draft) ?? false
+        return handler?(draft, help) ?? false
     }
 }

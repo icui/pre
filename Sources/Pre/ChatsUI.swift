@@ -397,19 +397,6 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The current Find in Files results (matched lines only), or nil with none.
-    func findChatContext() -> ChatAttachment? {
-        let state = findViewState
-        guard !state.results.isEmpty else { return nil }
-        return .findResults(state.currentQuery, results: state.results, wasTruncated: state.summary?.wasTruncated == true)
-    }
-
-    /// The window's Problems, or nil with none.
-    func problemsChatContext() -> ChatAttachment? {
-        guard problemCount > 0 else { return nil }
-        return .problems(problems.all, configurationErrors: configurationProblems)
-    }
-
     /// The focused editor's selection, or its whole file when nothing is selected.
     func activeEditorContext(wholeFileWithoutSelection: Bool = true) -> ChatAttachment? {
         guard let buffer = activeEditorBuffer else { return nil }
@@ -421,7 +408,7 @@ extension WorkspaceWindowModel {
         if let selection = editorSelection(in: buffer) { return selection }
         guard wholeFileWithoutSelection else { return nil }
         let path = buffer.isUntitled ? buffer.displayName : chatPath(for: buffer.url)
-        return .file(buffer.storage.string, path: path)
+        return .file(buffer.storage.string, path: path).from(localOrigin(of: buffer.isUntitled ? nil : buffer.url, hasUnsavedEdits: buffer.isDirty))
     }
 
     func editorSelection(in buffer: FileBuffer, includeText: Bool = true) -> ChatAttachment? {
@@ -433,6 +420,7 @@ extension WorkspaceWindowModel {
         let path = buffer.isUntitled ? buffer.displayName : chatPath(for: buffer.url)
         return .selection(includeText ? text.substring(with: range) : "",
                           path: path, firstLine: first, lastLine: last)
+            .from(includeText ? localOrigin(of: buffer.isUntitled ? nil : buffer.url, hasUnsavedEdits: buffer.isDirty) : nil)
     }
 
     /// A path relative to the main folder when the file is inside it.
@@ -460,7 +448,7 @@ extension WorkspaceWindowModel {
         let path = chatPath(for: url)
         let canonical = FileNode.canonical(url)
         if let buffer = openBuffers.first(where: { !$0.isUntitled && $0.url == canonical && $0.failure == nil }) {
-            return .file(buffer.storage.string, path: path)
+            return .file(buffer.storage.string, path: path).from(localOrigin(of: canonical, hasUnsavedEdits: buffer.isDirty))
         }
         if isImageChatFile(canonical) {
             if let attachment = imageChatContext(canonical) {
@@ -476,7 +464,7 @@ extension WorkspaceWindowModel {
         }
         switch DiskSync.read(url) {
         case .text(let file):
-            return .file(file.text, path: path)
+            return .file(file.text, path: path).from(localOrigin(of: canonical))
         case .unreadable:
             // Not text (a PDF, an archive…): attach the path so the agent reads it with its own tools.
             return .file("", path: path)
@@ -518,15 +506,8 @@ extension WorkspaceWindowModel {
     }
 
     func pinChatContext(_ attachment: ChatAttachment, to id: SmartEntry.ID, source: SmartEntry.ID? = nil) {
-        func matches(_ other: ChatAttachment) -> Bool {
-            other.id == attachment.id || (other.kind == attachment.kind && other.path == attachment.path
-                && other.title == attachment.title && other.text == attachment.text)
-        }
-        chats.update(id) { session in
-            guard !session.pinnedContext.contains(where: { matches($0.attachment) }) else { return }
-            session.pinnedContext.append(PinnedChatContext(attachment: attachment, source: source))
-        }
-        chatComposer(for: id).attachments.removeAll(where: matches)
+        chats.update(id) { $0.pinContext(attachment, source: source) }
+        chatComposer(for: id).attachments.removeAll { attachment.replaces($0) }
     }
 
     func pinChatSkill(_ name: String, to id: SmartEntry.ID) {
@@ -565,8 +546,9 @@ extension WorkspaceWindowModel {
         } else if let running = chats.session(id), running.isRunning {
             // A turn that takes messages mid-reply gets it now unless permissions, pinned skills
             // or the account changed or earlier follow-ups are already queued; otherwise it waits in the queue.
-            if willSteerChat(running), chatControls[id]?.steer(draft) == true {
-                chats.update(id) { $0.steer(draft) }
+            let help = helpSelector.passage(for: draft.text)
+            if willSteerChat(running), chatControls[id]?.steer(draft, help: help) == true {
+                chats.update(id) { $0.steer(draft, helpTopic: help?.label) }
             } else {
                 chats.update(id) { $0.send(draft) }
             }
@@ -696,7 +678,7 @@ extension WorkspaceWindowModel {
                 $0.run.apply(.turnStarted(turnID: nil))
             }
         } else if retryHistory == nil {
-            chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
+            chats.update(id) { $0.send(draft, helpTopic: help?.label) }
         } else {
             chats.update(id) {
                 $0.run.isRunning = true
@@ -1865,7 +1847,7 @@ struct ChatView: View {
     private var contextBar: some View {
         let pinnedSkills = session?.pinnedSkills ?? []
         let pinned = session?.pinnedContext ?? []
-        let suggestions = window.chatSuggestions(for: chatID, composer: composer, pinned: pinned)
+        let suggestions = window.chatSuggestions(for: chatID, unsent: composer.attachments, pinned: pinned)
         if !pinnedSkills.isEmpty || !pinned.isEmpty || !composer.attachments.isEmpty || !suggestions.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -2025,7 +2007,7 @@ struct ChatView: View {
         .accessibilityLabel("Add Context or Skill")
         .help("Add Context or Skill")
         .popover(isPresented: $composer.choosingContext) {
-            ChatContextPicker(window: window, chatID: chatID, draft: composer.text, pick: { attachment in
+            ChatContextPicker(window: window, chatID: chatID, draft: composer.text, unsent: composer.attachments, pick: { attachment in
                 composer.choosingContext = false
                 window.addChatContext(attachment, to: chatID)
             }, pickSkill: { skill in
@@ -2330,7 +2312,7 @@ private struct ChatAttachmentPill: View {
                     .accessibilityLabel(actionAccessibilityLabel)
                     .help(actionHelp)
             } else {
-                label.help(attachment.path ?? attachment.title)
+                label.help([attachment.path ?? attachment.title, attachment.origin].compactMap { $0 }.joined(separator: "\n"))
             }
             if let remove {
                 Button(action: remove) {
@@ -2375,7 +2357,7 @@ private struct ChatAttachmentPill: View {
             hint = fromOpenPane ? "Included in this chat — click to exclude" : "Pinned to this chat — click to include for next message only"
         case .sent: hint = attachment.title
         }
-        return attachment.path.map { hint + "\n" + $0 } ?? hint
+        return ([hint] + [attachment.path, attachment.origin].compactMap { $0 }).joined(separator: "\n")
     }
 
     private var label: some View {

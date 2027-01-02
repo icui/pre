@@ -232,11 +232,11 @@ public final class RemoteChat {
 
     /// Send a message into the running reply. `unknown` when the connection closed first: it isn't
     /// sent again, as the host may have it.
-    public func steer(_ message: ChatDraft, folder: URL, workspace: URL) async -> Steered {
+    public func steer(_ message: ChatDraft, help: HelpPassage?, folder: URL, workspace: URL) async -> Steered {
         guard let connection = run.connection else { return .refused }
         do {
             let images = try await Self.upload(message, over: connection)
-            let input = try JSONEncoder().encode(HostChatInput.steer(message.forHost(folder: folder, workspace: workspace), images: images))
+            let input = try JSONEncoder().encode(HostChatInput.steer(message.forHost(folder: folder, workspace: workspace), help: help, images: images))
             do {
                 _ = try await connection.call(.chatInput(run: run.record.run.id, input: input))
                 return .taken

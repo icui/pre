@@ -8,7 +8,8 @@ public struct QuickOpenFile: Equatable, Sendable {
     public let path: String
     public var isFolder = false
 
-    /// Files under `roots`, and their folders too when `folders` is true.
+    /// Files under `roots`, and their folders too when `folders` is true. Their URLs start with the root as given, not
+    /// where a symbolic link leads, so they match open files.
     public static func collect(_ roots: [URL], folders: Bool = false) -> [Self] {
         var files: [Self] = []
         for root in roots {
@@ -20,9 +21,9 @@ public struct QuickOpenFile: Equatable, Sendable {
                 let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
                 let path = url.pathComponents.suffix(walker.level).joined(separator: "/")
                 if values?.isRegularFile == true {
-                    files.append(Self(root: root, url: url, path: path))
+                    files.append(Self(root: root, url: root.appending(path: path, directoryHint: .notDirectory), path: path))
                 } else if folders, values?.isDirectory == true {
-                    files.append(Self(root: root, url: url, path: path + "/", isFolder: true))
+                    files.append(Self(root: root, url: root.appending(path: path, directoryHint: .isDirectory), path: path + "/", isFolder: true))
                 }
             }
         }
