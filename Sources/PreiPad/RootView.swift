@@ -95,6 +95,7 @@ struct RootView: View {
         .modifier(IPadDeleteHistoryModifier())
         .background { ShortcutsOutsideMenus() }
         .background { PlanDialogs(plan: model.plan).id(ObjectIdentifier(model)) }
+        .background { if let group = model.workspaces { WorkspaceDialogs(group) } }
         .sheet(isPresented: $model.isCloning) {
             CloneRepositoryView()
         }

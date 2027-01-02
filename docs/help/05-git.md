@@ -6,7 +6,7 @@ On iPad, **Changes** in the sidebar and toolbar shows the same file count, inclu
 
 ## Workspaces
 
-Open the root of a Git project and use **Main** at the top of the sidebar. Choose **New Workspace…** and enter a branch name. An existing branch opens at its own tip. A new one starts at the current commit. You can give the workspace a different name.
+Open the root of a Git project and use **Main** at the top of the sidebar. Choose **New Workspace…** and enter a branch name. An existing branch opens at its own tip. A new one starts at the latest commit of the workspace whose menu you used, which the dialog names. You can give the workspace a different name.
 
 Each workspace has its own checkout, open panes and splits. Switching leaves edits and running work in place.
 
@@ -14,11 +14,11 @@ With more than one workspace, they appear as a row of icons at the top of the si
 
 - Tap or click an icon.
 - Swipe left or right across the row, with a finger on iPad or two fingers on a trackpad. A short swipe springs back.
-- Choose it from the **…** menu at the end of the row, which also shows each branch. When the row is too long to fit, **…** scrolls with the icons; switch to the last workspace to reach it.
+- Choose it by name from **Workspace → Workspaces** on Mac or **⋯ → Workspaces** on iPad. This also shows each branch and works with the sidebar hidden.
 
 The sidebar then changes in place. Entries both workspaces have stay where they are, and the others fade in.
 
-To change a workspace's name, color or icon, touch and hold (or right-click) it and choose **Edit Workspace…**. **Delete Workspace…** is in the same menu, except for the first workspace.
+Touch and hold (or right-click) an icon to see its name and branch. Choose **Edit Workspace…** there to change the name, color or icon, **New Workspace…** to add another, or **Delete Workspace…** (not for the first workspace). The **Workspaces** menu has the same commands for the current workspace.
 
 In **Edit Workspace…**, choose a local **Base Branch** or select **Automatic** to follow the project’s default branch. Choose **Done** to save. The choice follows the checked-out branch and controls **Update from Base** and **Sync and Merge**. It doesn’t merge or switch branches. The default branch itself and a detached HEAD have no base selector.
 

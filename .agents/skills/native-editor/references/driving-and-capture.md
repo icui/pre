@@ -49,6 +49,8 @@ When `swift scripts/ui-access.swift` prints `false`, check through a temporary i
    ```
 
 4. On iPad, put the probe beside `PreiPadHosts` in `PreiPadApp.swift`, behind a launch argument, and `print` then `fflush(stdout)`. `scripts/launch-ipad-sim.sh` installs and launches; to read the output, launch with `simctl launch --terminate-running-process --stdout=/tmp/probe.txt`, which writes inside the simulator (`~/Library/Developer/CoreSimulator/Devices/<udid>/data/tmp/probe.txt`). `scripts/capture-ipad-sim.sh` takes the picture.
+   Add `-ApplePersistenceIgnoreState YES` on the Mac: windows restored from an earlier probe run the probe too. Without UI access the app also can't become active, so menu-bar items that need the focused window stay off or missing; leave those for a human check.
+
 5. Restore the source files, rebuild, and delete `/tmp/pre-probe`, `~/Library/Application Support/PreProbe` and the `dev.ccui.pre.probe` defaults.
 
 ## Context menus

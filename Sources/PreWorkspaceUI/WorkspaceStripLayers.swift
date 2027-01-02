@@ -61,7 +61,6 @@ final class StripLayersView: StripPlatformView {
 
     private let strip = CALayer()
     private let edges = CAGradientLayer()
-    private let more = PillLayers()
     private var pills: [UUID: PillLayers] = [:]
     private var content: StripContent?
     private weak var switcher: WorkspaceSwitcher?
@@ -77,7 +76,6 @@ final class StripLayersView: StripPlatformView {
         #endif
         strip.anchorPoint = .zero
         strip.mask = edges
-        strip.addSublayer(more.container)
         edges.anchorPoint = .zero
         edges.startPoint = CGPoint(x: 0, y: 0.5)
         edges.endPoint = CGPoint(x: 1, y: 0.5)
@@ -141,11 +139,6 @@ final class StripLayersView: StripPlatformView {
             layers.text.bounds.size = CGSize(width: pill.textWidth, height: height)
             layers.text.position = CGPoint(x: 0, y: height / 2)
         }
-        more.container.backgroundColor = content.fill.cgColor
-        more.container.bounds.size = CGSize(width: StripMetrics.more, height: height)
-        more.icon.bounds.size = iconSize
-        more.icon.position = CGPoint(x: StripMetrics.more / 2, y: height / 2)
-        set(more.icon, StripImages.icon("ellipsis", isUnread: false, tint: Color(content.secondary), size: iconSize, scale: content.scale), content.scale)
     }
 
     private func set(_ layer: CALayer, _ image: CGImage?, _ scale: CGFloat) {
@@ -233,7 +226,6 @@ final class StripLayersView: StripPlatformView {
                 Track(layer: layers.textClip, key: "opacity") { pose, _ in Double(pose.expansion(id) * pose.expansion(id)) },
             ]
         }
-        tracks.append(Track(layer: more.container, key: "position") { point($1.moreX - $1.scroll + $0.pull) })
         // Pills fade out where more of the strip continues.
         tracks.append(Track(layer: edges, key: "colors") { _, layout in
             func edge(_ hidden: CGFloat) -> CGColor { CGColor(gray: 0, alpha: 1 - min(max(hidden / 16, 0), 1)) }

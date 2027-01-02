@@ -132,7 +132,10 @@ struct ContextCommands: Commands {
             }
             .commandShortcut(.openFolder, window?.commands ?? CommandRegistry())
             windowCommandButton(.addReference, window)
-            if let group = window?.workspaces { ReturnToMainButton(group) }
+            if let group = window?.workspaces {
+                WorkspacesMenu(group)
+                ReturnToMainButton(group)
+            }
             Divider()
             windowCommandButton(.newChat, window)
             windowCommandButton(.toggleVoiceMode, window)

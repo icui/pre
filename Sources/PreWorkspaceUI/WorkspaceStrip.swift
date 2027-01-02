@@ -55,9 +55,6 @@ enum StripMetrics {
     static var nativeFont: NSFont { .systemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .medium) }
     #endif
 
-    /// The menu's pill is round, which sets it apart from the workspaces.
-    static var more: CGFloat { height }
-
     /// Room for the icon, which varies a little by symbol.
     static var iconWidth: CGFloat { icon * 1.4 }
 
@@ -70,8 +67,6 @@ enum StripMetrics {
 struct StripLayout {
     var x: [CGFloat] = []
     var widths: [CGFloat] = []
-    /// Where the menu’s pill is, after the workspaces.
-    var moreX: CGFloat = 0
     var total: CGFloat = 0
     var scroll: CGFloat = 0
 
@@ -88,36 +83,30 @@ struct StripLayout {
 
     init(textWidths: [CGFloat], expansions: [CGFloat], width: CGFloat) {
         typealias M = StripMetrics
-        let others = CGFloat(textWidths.count - 1) * (M.collapsed + M.gap) + M.gap + M.more
+        let others = CGFloat(textWidths.count - 1) * (M.collapsed + M.gap)
         let limit = Self.limit(width)
         var center: CGFloat = 0, weight: CGFloat = 0
-        for (index, (text, expansion)) in zip(textWidths, expansions).enumerated() {
+        for (text, expansion) in zip(textWidths, expansions) {
             let full = min(max(text + Self.chrome, width - others), limit)
             let pill = M.collapsed + (full - M.collapsed) * expansion
             x.append(total)
             widths.append(pill)
-            // The menu can't be selected, so the last workspace brings it fully into view.
-            let trailing = index == textWidths.count - 1 ? M.gap + M.more : 0
-            center += (total + (pill + trailing) / 2) * expansion
+            center += (total + pill / 2) * expansion
             weight += expansion
             total += pill + M.gap
         }
-        moreX = total
-        total += M.more
+        total = max(total - M.gap, 0)
         if weight > 0 { scroll = min(max(center / weight - width / 2, 0), max(total - width, 0)) }
     }
 }
 
 /// The project's workspaces as in Mail's categories: the selected one shows its icon and name in its color,
-/// the others their icon. Tap one, or swipe across the strip. `more` is the last pill and moves with the rest.
+/// the others their icon. Tap one, or swipe across the strip.
 /// `StripLayers` draws and moves the pills; the buttons here are clear and sit where the pills come to rest.
-struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
+struct WorkspaceStrip<Model: CheckoutModel>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
     /// Not observed: its motion goes straight to the layers.
     let switcher: WorkspaceSwitcher
-    let edit: (ProjectWorkspaces<Model>.Item) -> Void
-    let delete: (ProjectWorkspaces<Model>.Item) -> Void
-    let more: More
     @Environment(\.self) private var environment
 
     var body: some View {
@@ -138,11 +127,6 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
                         .modifier(PillHover(x: x, width: layout.widths[index], stripWidth: width))
                         .offset(x: x)
                 }
-                more
-                    .modifier(PillHover(x: layout.moreX - layout.scroll, width: StripMetrics.more, stripWidth: width,
-                                        leading: StripMetrics.gap))
-                    // Its button also covers the gap before it.
-                    .offset(x: layout.moreX - layout.scroll - StripMetrics.gap)
             }
             .frame(width: width, height: StripMetrics.height, alignment: .leading)
             .clipped()
@@ -195,11 +179,9 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
         .accessibilityAddTraits(group.selected == item.id ? .isSelected : [])
     }
 
-    @ViewBuilder private func menu(_ item: ProjectWorkspaces<Model>.Item) -> some View {
-        Button("Edit Workspace…", systemImage: "pencil") { edit(item) }
-        if item.id != group.items.first?.id {
-            Button("Delete Workspace…", systemImage: "trash", role: .destructive) { delete(item) }
-        }
+    /// Titled, since the other pills show only their icon.
+    private func menu(_ item: ProjectWorkspaces<Model>.Item) -> some View {
+        Section(group.title(item)) { WorkspaceCommands(group: group, item: item) }
     }
 }
 
@@ -207,11 +189,8 @@ struct WorkspaceStrip<Model: CheckoutModel, More: View>: View {
 /// so only pills entirely in view have one.
 private struct PillHover: ViewModifier {
     let isEnabled: Bool
-    /// The part of the button before the pill.
-    let leading: CGFloat
 
-    init(x: CGFloat, width: CGFloat, stripWidth: CGFloat, leading: CGFloat = 0) {
-        self.leading = leading
+    init(x: CGFloat, width: CGFloat, stripWidth: CGFloat) {
         // Allow for rounding at the edges.
         isEnabled = x > -0.5 && x + width < stripWidth + 0.5
     }
@@ -219,7 +198,7 @@ private struct PillHover: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         content
-            .contentShape(.hoverEffect, PillShape(leading: leading))
+            .contentShape(.hoverEffect, Capsule())
             .hoverEffect(.highlight, isEnabled: isEnabled)
         #else
         content
@@ -228,14 +207,6 @@ private struct PillHover: ViewModifier {
 }
 
 #if os(iOS)
-private struct PillShape: Shape {
-    let leading: CGFloat
-
-    func path(in rect: CGRect) -> Path {
-        Capsule().path(in: CGRect(x: rect.minX + leading, y: rect.minY, width: rect.width - leading, height: rect.height))
-    }
-}
-
 /// What lifts when holding a pill, since its button is clear.
 private struct PillPreview: View {
     let pill: StripContent.Pill
@@ -425,6 +396,8 @@ private struct StripScroll: NSViewRepresentable {
 @MainActor final class WorkspaceDraft: ObservableObject, Identifiable {
     /// Nil for a new workspace.
     let id: UUID?
+    /// For a new workspace, the one its new branch starts from, and that one’s branch.
+    let source: (id: UUID, title: String)?
     @Published var branch = ""
     @Published var name: String
     @Published var symbol: String
@@ -437,7 +410,8 @@ private struct StripScroll: NSViewRepresentable {
     @Published var base: String?
 
     init(id: UUID?, name: String, symbol: String, color: WorkspaceColor,
-         git: GitWorkspace? = nil, configuredDefault: String? = nil) {
+         git: GitWorkspace? = nil, configuredDefault: String? = nil, source: (id: UUID, title: String)? = nil) {
+        self.source = source
         let current = git?.checkedOutBranch
         editingBranch = current
         defaultBranch = git?.defaultBranch(configured: configuredDefault)
@@ -480,7 +454,7 @@ struct WorkspaceEditor: View {
                         .textInputAutocapitalization(.never)
                         #endif
                     TextField("Name (optional)", text: $draft.name)
-                } footer: { Text("Enter an existing branch or a new branch to create from the current commit.") }
+                } footer: { Text("Enter an existing branch or a new branch to create from “\(draft.source?.title ?? "")”.") }
             } else {
                 Section { TextField("Name", text: $draft.name) }
                 if let branch = draft.editingBranch, branch != draft.defaultBranch {

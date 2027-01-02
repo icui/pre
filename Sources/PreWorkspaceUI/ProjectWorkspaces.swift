@@ -51,6 +51,9 @@ import SwiftUI
     /// A workspace that can’t be opened or deleted normally, and why. The person can discard it.
     @Published var unusable: (item: Item, reason: String)?
     @Published var working = false
+    /// What `WorkspaceDialogs` shows: the workspace being created or edited, and the one to confirm deleting.
+    @Published var editing: WorkspaceDraft?
+    @Published var deleting: UUID?
     let switcher = WorkspaceSwitcher()
     /// Workspaces whose panes stay built while hidden, so going back to one only shows them. iPad only. One not
     /// visited yet isn't built ahead: its panes would contact hosts or start other work on their own.
@@ -213,6 +216,8 @@ import SwiftUI
 
     func branch(_ id: UUID) -> String? { models[id]?.git?.checkedOutBranch }
 
+    func canBranch(from item: Item) -> Bool { models[item.id]?.git != nil }
+
     func id(of model: Model) -> UUID? { models.first { $0.value === model }?.key }
 
     /// The branch too, when the name doesn’t already say it.
@@ -233,20 +238,26 @@ import SwiftUI
 
     func isUnread(_ id: UUID) -> Bool { models[id]?.checkoutEntries.contains(where: \.isUnread) ?? false }
 
-    func draft(editing item: Item?) -> WorkspaceDraft {
-        if let item {
-            let model = models[item.id]
-            return WorkspaceDraft(id: item.id, name: item.name, symbol: symbol(item), color: color(item),
-                                  git: model?.git, configuredDefault: model?.configuredDefaultBranch)
-        }
+    func draft(editing item: Item) -> WorkspaceDraft {
+        let model = models[item.id]
+        return WorkspaceDraft(id: item.id, name: item.name, symbol: symbol(item), color: color(item),
+                              git: model?.git, configuredDefault: model?.configuredDefaultBranch)
+    }
+
+    /// A new workspace, whose new branch starts where `source` is.
+    func draft(from source: Item) -> WorkspaceDraft {
         let symbols = items.map(symbol), colors = items.map(color)
         return WorkspaceDraft(id: nil, name: "",
                               symbol: WorkspaceIcon.all.first { !symbols.contains($0) } ?? WorkspaceIcon.all[0],
-                              color: WorkspaceColor.allCases.first { !colors.contains($0) } ?? .blue)
+                              color: WorkspaceColor.allCases.first { !colors.contains($0) } ?? .blue,
+                              source: (source.id, branch(source.id) ?? source.name))
     }
 
     func save(_ draft: WorkspaceDraft) async {
-        guard let id = draft.id else { return await create(branch: draft.trimmedBranch, name: draft.trimmedName, symbol: draft.symbol, color: draft.color) }
+        guard let id = draft.id else {
+            guard let source = draft.source?.id else { return }
+            return await create(branch: draft.trimmedBranch, from: source, name: draft.trimmedName, symbol: draft.symbol, color: draft.color)
+        }
         guard !draft.trimmedName.isEmpty else { return }
         if let branch = draft.editingBranch, draft.base != draft.originalBase {
             guard let model = models[id], let git = model.git, git.checkedOutBranch == branch,
@@ -269,10 +280,10 @@ import SwiftUI
         save()
     }
 
-    func create(branch: String, name: String, symbol: String, color: WorkspaceColor) async {
-        guard !working, let git = active.git else { return }
+    func create(branch: String, from source: UUID, name: String, symbol: String, color: WorkspaceColor) async {
+        guard !working, let model = models[source], let git = model.git else { return }
         guard !branch.isEmpty else { error = "Enter a branch name."; return }
-        guard git.root.resolvingSymlinksInPath().path == active.checkoutRoot?.resolvingSymlinksInPath().path else {
+        guard git.root.resolvingSymlinksInPath().path == model.checkoutRoot?.resolvingSymlinksInPath().path else {
             error = "Open the root of the Git repository to create workspaces."
             return
         }
@@ -386,22 +397,54 @@ public struct ReturnToMainButton<Model: CheckoutModel>: View {
     }
 }
 
-private final class WorkspaceForm: ObservableObject {
-    @Published var draft: WorkspaceDraft?
-    @Published var deleting: UUID?
+/// Every workspace by name, and the commands for them. For menus that stay reachable with the sidebar hidden.
+public struct WorkspacesMenu<Model: CheckoutModel>: View {
+    @ObservedObject var group: ProjectWorkspaces<Model>
+    public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
+
+    public var body: some View {
+        if group.showsPicker(for: group.active) {
+            Menu("Workspaces", systemImage: "square.stack") {
+                Section {
+                    ForEach(group.items) { item in
+                        Toggle(isOn: Binding(get: { group.selected == item.id }, set: { _ in group.activate(item.id) })) {
+                            Label(group.title(item), systemImage: group.symbol(item))
+                        }
+                    }
+                }
+                WorkspaceCommands(group: group, item: group.current)
+            }
+            .disabled(group.working)
+        }
+    }
+}
+
+/// New, starting from `item`, and what can be done with it.
+struct WorkspaceCommands<Model: CheckoutModel>: View {
+    @ObservedObject var group: ProjectWorkspaces<Model>
+    let item: ProjectWorkspaces<Model>.Item
+
+    var body: some View {
+        Button("New Workspace…", systemImage: "plus") { group.editing = group.draft(from: item) }
+            .disabled(!group.canBranch(from: item))
+        Button("Edit Workspace…", systemImage: "pencil") { group.editing = group.draft(editing: item) }
+        if item.id != group.items.first?.id {
+            Button("Delete Workspace…", systemImage: "trash", role: .destructive) {
+                if group.loadIfNeeded(item.id) { group.deleting = item.id }
+            }
+        }
+    }
 }
 
 /// The sidebar’s workspaces: a quiet menu for one, a strip to switch between several.
 public struct WorkspacePicker<Model: CheckoutModel>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
-    @StateObject private var form = WorkspaceForm()
     public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if group.items.count > 1 {
-                WorkspaceStrip(group: group, switcher: group.switcher, edit: edit,
-                               delete: { if group.loadIfNeeded($0.id) { form.deleting = $0.id } }, more: moreMenu)
+                WorkspaceStrip(group: group, switcher: group.switcher)
             } else {
                 singleMenu
             }
@@ -415,35 +458,10 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
         }
         // Without the sidebar’s vibrancy, which would add its background to the colors.
         .environment(\.backgroundMaterial, nil)
-        .modifier(WorkspaceDialogs(group: group, form: form))
-    }
-
-    private func edit(_ item: ProjectWorkspaces<Model>.Item) { form.draft = group.draft(editing: item) }
-
-    private var moreMenu: some View {
-        Menu {
-            Section {
-                ForEach(group.items) { item in
-                    Toggle(isOn: Binding(get: { group.selected == item.id }, set: { _ in group.activate(item.id) })) {
-                        Label(group.title(item), systemImage: group.symbol(item))
-                    }
-                }
-            }
-            commands
-        } label: {
-            // `StripLayers` draws it. The gap before it also opens the menu.
-            Color.clear
-                .frame(width: StripMetrics.gap + StripMetrics.more, height: StripMetrics.height)
-                .contentShape(Rectangle())
-        }
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .help("Workspaces")
-        .accessibilityLabel("Workspaces Menu")
     }
 
     private var singleMenu: some View {
-        Menu { commands } label: {
+        Menu { WorkspaceCommands(group: group, item: group.current) } label: {
             #if os(iOS)
             // Match the entry rows’ icon size and column.
             HStack(spacing: 5) {
@@ -460,21 +478,14 @@ public struct WorkspacePicker<Model: CheckoutModel>: View {
         }
         .disabled(group.working)
     }
-
-    @ViewBuilder private var commands: some View {
-        Button("New Workspace…", systemImage: "plus") { form.draft = group.draft(editing: nil) }
-        Button("Edit Workspace…", systemImage: "pencil") { edit(group.current) }
-        if group.active !== group.main {
-            Button("Delete Workspace…", systemImage: "trash", role: .destructive) { form.deleting = group.selected }
-        }
-    }
 }
 
-private struct WorkspaceDialogs<Model: CheckoutModel>: ViewModifier {
+/// The sheets and alerts for the group’s workspaces. They belong to the window, since menus open them with the sidebar hidden.
+public struct WorkspaceDialogs<Model: CheckoutModel>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
-    @ObservedObject var form: WorkspaceForm
+    public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
 
-    private var deleting: ProjectWorkspaces<Model>.Item? { group.items.first { $0.id == form.deleting } }
+    private var deleting: ProjectWorkspaces<Model>.Item? { group.items.first { $0.id == group.deleting } }
 
     private var discardWarning: String {
         #if os(iOS)
@@ -484,13 +495,15 @@ private struct WorkspaceDialogs<Model: CheckoutModel>: ViewModifier {
         #endif
     }
 
-    func body(content: Content) -> some View {
-        content
-        .sheet(item: $form.draft) { draft in
+    public var body: some View {
+        Color.clear
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .sheet(item: $group.editing) { draft in
             WorkspaceEditor(draft: draft) { Task { await group.save(draft) } }
         }
         .alert("Delete “\(deleting?.name ?? "")”?",
-               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { form.deleting = nil } }),
+               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { group.deleting = nil } }),
                presenting: deleting) { item in
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { Task { await group.delete(item) } }

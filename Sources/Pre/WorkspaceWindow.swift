@@ -2840,6 +2840,7 @@ struct WorkspaceWindow: View {
     var body: some View {
         CheckoutWindow(folder: $folder, model: group.active)
             .id(ObjectIdentifier(group.active))
+            .background { WorkspaceDialogs(group) }
             .onDisappear { group.all.forEach { $0.closeCheckout() } }
     }
 }
