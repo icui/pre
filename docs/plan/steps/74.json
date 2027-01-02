@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "From a freshly opened project, find a deeply nested file before browsing its folder. Check relative paths, duplicate names, cancellation and alternate placement with touch and keyboard.",
+  "id" : "74",
+  "instruction" : "Share Mac fuzzy lookup, ranking, exact path handling and alternate placement where available. Search beyond previously browsed folders while respecting Files access and project exclusions.",
+  "notes" : "",
+  "order" : 220,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Search the entire project from the iPad command bar",
+  "updatedAt" : "2027-01-02T03:30:10.074Z",
+  "updatedBy" : "agent:codex"
+}

@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Compare a Pre question and an unrelated coding question on both clients using fixtures. Only the matching question includes the same passage and topic.",
+  "id" : "73",
+  "instruction" : "Use the shared HelpContextSelector and pass the selected passage through launchRemoteTurn. Display the topic with the message as on Mac.",
+  "notes" : "",
+  "order" : 210,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Include relevant Pre Help in iPad host chats",
+  "updatedAt" : "2027-01-02T03:30:10.022Z",
+  "updatedBy" : "agent:codex"
+}

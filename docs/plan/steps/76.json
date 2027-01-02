@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "With host A selected, run once on B and rerun there. A new chat, terminal and ordinary task still use A. Check cancellation and unavailable B.",
+  "id" : "76",
+  "instruction" : "Offer Run Task with Options using shared destination and trust rules. Keep the project default unchanged for a one-off run and retain the actual destination for Rerun.",
+  "notes" : "",
+  "order" : 240,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Choose an iPad task destination for one run",
+  "updatedAt" : "2027-01-02T03:30:10.172Z",
+  "updatedBy" : "agent:codex"
+}

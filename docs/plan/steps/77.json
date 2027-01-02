@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Create and edit tasks in both scopes, switch projects, verify label precedence and run a global task on the selected host. Check malformed definitions and renewed approval after edits.",
+  "id" : "77",
+  "instruction" : "Share the visual task editor, validation and scope selection. Add device-wide task storage, discovery, editing and launch alongside workspace and detected tasks. Preserve direct JSON editing.",
+  "notes" : "",
+  "order" : 250,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Configure workspace and global tasks on iPad",
+  "updatedAt" : "2027-01-02T03:30:10.221Z",
+  "updatedBy" : "agent:codex"
+}

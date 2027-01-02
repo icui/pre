@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Check permission denial, interruptions, mute and backgrounding on device. Verify skill discovery and attachment after switching host profiles.",
+  "id" : "83",
+  "instruction" : "Offer Mac chat voice controls, mute, shortcuts and supported voice settings using native iPad audio permissions. Expose applicable skill configuration and distinguish project, bundled and host skills.",
+  "notes" : "",
+  "order" : 310,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Bring voice and skill management to iPad",
+  "updatedAt" : "2027-01-02T03:30:10.508Z",
+  "updatedBy" : "agent:codex"
+}

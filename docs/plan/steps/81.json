@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Compare a branch with a nondefault PR base and failing check on Mac and iPad. Check missing gh, signed-out and disconnected hosts and continued local Git use.",
+  "id" : "81",
+  "instruction" : "Use the chosen execution host’s authenticated gh for repository and PR discovery, check status, failed logs and GitHub links. Add toolbar and pane access. Use the PR base for Branch Changes with the configured default when unavailable.",
+  "notes" : "",
+  "order" : 290,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Show GitHub pull requests and checks on iPad",
+  "updatedAt" : "2027-01-02T03:30:10.410Z",
+  "updatedBy" : "agent:codex"
+}

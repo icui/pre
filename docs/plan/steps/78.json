@@ -1,0 +1,18 @@
+{
+  "archived" : false,
+  "blockerNote" : "",
+  "blockerStepIDs" : [
+
+  ],
+  "completionCheck" : "Compare command availability in files, splits, sidebar, terminal, chat and Changes. Check custom bindings, undo, focus, read-only host files and Save All with multiple edited files.",
+  "id" : "78",
+  "instruction" : "Expose Save All, Go to Line, Toggle Comment, Indent, Outdent, Word Wrap, cursor and terminal prompt history, reopen closed pane, conflict navigation and missing applicable Git and sidebar commands. Align shortcut scopes, menu availability and touch alternatives.",
+  "notes" : "",
+  "order" : 260,
+  "priority" : "normal",
+  "schemaVersion" : 1,
+  "status" : "todo",
+  "title" : "Complete iPad editing and navigation commands",
+  "updatedAt" : "2027-01-02T03:30:10.269Z",
+  "updatedBy" : "agent:codex"
+}
