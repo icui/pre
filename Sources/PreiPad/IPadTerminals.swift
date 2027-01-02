@@ -500,8 +500,8 @@ extension IPadModel {
 
     /// From a terminal popup the new shell takes its place, as on the Mac.
     func newTerminal(asPopup: Bool? = nil) {
-        if asPopup == nil, area.popup != nil, let host = runHost { newHostTerminal(on: host) }
-        else { open(.terminalLauncher, asPopup: asPopup) }
+        guard asPopup == nil, area.popup != nil else { return open(.terminalLauncher, asPopup: asPopup) }
+        if let host = runHost { newHostTerminal(on: host) } else { showTerminalOptions() }
     }
 
     /// ⌘J, as on the Mac: in a terminal, goes back to where it was shown from; otherwise shows

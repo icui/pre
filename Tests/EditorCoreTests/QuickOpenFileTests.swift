@@ -46,6 +46,24 @@ struct QuickOpenFileTests {
         }
     }
 
+    @Test func exactPathsUseTheCaseOnDisk() async throws {
+        try await project { base, workspace in
+            // Nothing to correct on a case-sensitive volume.
+            guard FileManager.default.fileExists(atPath: workspace.root.path + "/X/same.swift") else { return }
+            let files = await QuickOpenFile.collect(in: workspace)
+            let found = try #require(await QuickOpenFile.lookup("X/same.swift", files: files, in: workspace))
+            #expect(found.files.map(\.path) == ["x/Same.swift"])
+            for text in ["X/same.swift", workspace.root.path + "/X/same.swift"] {
+                let exact = try #require(QuickOpenFile.exact(text, roots: [workspace.root]))
+                #expect(exact.path == "x/Same.swift")
+                #expect(exact.url.path == workspace.root.path + "/x/Same.swift")
+            }
+            #expect(QuickOpenFile.exact("A/B", roots: [workspace.root], folders: true)?.path == "a/b/")
+            // A link keeps its own name rather than its destination's.
+            #expect(QuickOpenFile.exact("LINK/secret.swift", roots: [workspace.root])?.path == "link/Secret.swift")
+        }
+    }
+
     @Test func cancelledLookupGivesNothing() async throws {
         try await project { _, workspace in
             let files = await QuickOpenFile.collect(in: workspace)

@@ -49,7 +49,7 @@ public struct QuickOpenFile: Equatable, Sendable {
         }
         let expanded = (query as NSString).expandingTildeInPath
         if expanded.hasPrefix("/") {
-            let url = URL(fileURLWithPath: expanded).standardizedFileURL
+            let url = onDisk(URL(fileURLWithPath: expanded).standardizedFileURL, below: URL(fileURLWithPath: "/"))
             // A lone `/` browses commands in the command bar, so the disk root never matches.
             guard url.path != "/" else { return nil }
             let resolved = url.resolvingSymlinksInPath().path
@@ -67,13 +67,25 @@ public struct QuickOpenFile: Equatable, Sendable {
             if query.hasPrefix(name) { relatives.append(String(query.dropFirst(name.count))) }
             let rootPath = root.standardizedFileURL.path + "/"
             for relative in relatives {
-                let url = root.appendingPathComponent(relative).standardizedFileURL
+                let url = onDisk(root.appendingPathComponent(relative).standardizedFileURL, below: root.standardizedFileURL)
                 if url.path.hasPrefix(rootPath), let found = match(url, root: root, path: String(url.path.dropFirst(rootPath.count))) {
                     return found
                 }
             }
         }
         return nil
+    }
+
+    /// `url` with each name below `base` in the letter case it has on disk, so that on a case-insensitive
+    /// volume `readme.md` opens the same entry and buffer as `README.md`. Symbolic links aren't followed.
+    private static func onDisk(_ url: URL, below base: URL) -> URL {
+        let names = url.pathComponents, depth = base.pathComponents.count
+        guard names.count > depth, names.starts(with: base.pathComponents) else { return url }
+        return names.dropFirst(depth).reduce(base) { folder, name in
+            let typed = folder.appendingPathComponent(name)
+            guard let found = try? typed.resourceValues(forKeys: [.nameKey]).name else { return typed }
+            return folder.appendingPathComponent(found)
+        }
     }
 
     /// Files matching `query` with their `CommandRegistry` score, unsorted. `exact` comes above every

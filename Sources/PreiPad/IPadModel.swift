@@ -503,8 +503,7 @@ final class IPadModel: ObservableObject {
         case .newClaudeChat, .newCodexChat, .newAntigravityChat:
             if let provider = shortcut.chatProvider { newChat(provider: provider) }
         case .newTerminal:
-            if area.isLaunchingPopup, let host = runHost { newHostTerminal(on: host) }
-            else { open(.terminalLauncher) }
+            if area.isLaunchingPopup { newTerminal() } else { open(.terminalLauncher) }
         case .changes: openFromView(git?.changes ?? .changes(count: 0))
         case .plan: openFromView(.plan(for: plan.document))
         case .home: perform(.home)
@@ -1135,7 +1134,7 @@ final class IPadModel: ObservableObject {
         case .newChat, .newFile, .showProblems, .showPlan, .newTerminal, .showTerminal:
             // From a terminal, Show Terminal goes back to where it was shown from.
             if command == .showTerminal, focusedTerminalID != nil { return nil }
-            if area.popup != nil, command != .newTerminal || runHost != nil { return true }
+            if area.popup != nil { return true }
             switch command {
             case .showProblems: entry = .problems()
             case .showPlan: entry = .plan(for: plan.document)
@@ -1162,8 +1161,8 @@ final class IPadModel: ObservableObject {
               asPopup: Bool? = nil, unhide: Bool = true, provisional: Bool = true) {
         if workspaces?.route(entry.id) == true { return }
         if entry.id == SmartEntry.terminalLauncherID {
-            guard let host = runHost else { showTerminalOptions(asPopup: asPopup); return }
             let openAsPopup = edge == nil && (asPopup ?? opensAsPopup(entry))
+            guard let host = runHost else { showTerminalOptions(asPopup: openAsPopup); return }
             newHostTerminal(on: host, splitting: edge, asPopup: openAsPopup, fromSidebar: fromSidebar,
                             sourceEntryID: SmartEntry.terminalLauncherID)
             return
