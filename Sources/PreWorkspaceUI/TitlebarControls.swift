@@ -75,19 +75,29 @@ public final class TitlebarPopoverState: ObservableObject {
 
 public struct TitlebarBaseUpdateControl<Model: GitChangesModel>: View {
     @ObservedObject var model: Model
+    let showsTitle: Bool
 
-    public init(model: Model) {
+    public init(model: Model, showsTitle: Bool = true) {
         self.model = model
+        self.showsTitle = showsTitle
     }
 
     public var body: some View {
-        if let base = model.pendingBaseUpdate {
-            let title = "Update from “\(base)”"
+        if let base = model.pendingBaseUpdate, let title = model.pendingBaseUpdateTitle {
             Button { model.mergeBranch(base) } label: {
-                Image(systemName: TitlebarItem.updateFromBase.symbolName)
-                    .font(.titlebarSymbol(14))
+                HStack(spacing: 4) {
+                    Image(systemName: TitlebarItem.updateFromBase.symbolName)
+                        .font(.titlebarSymbol(14))
+                    if showsTitle {
+                        Text(title)
+                            .font(.titlebarText())
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 180, alignment: .leading)
+                    }
+                }
             }
-            .titlebarButton()
+            .titlebarButton(hasText: showsTitle)
             .disabled(!model.canMergeCurrentBranch)
             .accessibilityLabel(title)
             .help(title)

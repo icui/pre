@@ -72,10 +72,7 @@ private struct MainAreaChrome: View {
                     if model.workspace == nil {
                         Button("Home", systemImage: SmartEntry.Kind.home.symbolName) { model.perform(.home) }
                     }
-                    if let group = model.workspaces {
-                        WorkspacesMenu(group)
-                        ReturnToMainButton(group)
-                    }
+                    if let group = model.workspaces { WorkspacesMenu(group) }
                     Button("New Window", systemImage: "macwindow.badge.plus") { model.openNewWindow() }
                     Button("Hosts…", systemImage: "server.rack") { model.showHosts() }
                     if model.workspace != nil {

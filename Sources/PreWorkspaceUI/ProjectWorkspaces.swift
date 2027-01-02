@@ -391,18 +391,6 @@ import SwiftUI
     }
 }
 
-/// For menus that stay reachable with the sidebar hidden.
-public struct ReturnToMainButton<Model: CheckoutModel>: View {
-    @ObservedObject var group: ProjectWorkspaces<Model>
-    public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
-
-    public var body: some View {
-        if group.active !== group.main {
-            Button("Return to Main Workspace", systemImage: "arrow.uturn.backward") { group.activateMain() }
-        }
-    }
-}
-
 /// Every workspace by name, and the commands for them. For menus that stay reachable with the sidebar hidden.
 public struct WorkspacesMenu<Model: CheckoutModel>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>

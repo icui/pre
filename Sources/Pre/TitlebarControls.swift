@@ -35,29 +35,30 @@ struct TitlebarSideControls: View {
             controls()
             controls(without: Self.layoutActions)
             controls(without: actions)
-            controls(without: actions.union([.pullRequest]))
-            controls(without: actions.union(runsHere ? [.pullRequest] : [.pullRequest, .branch]), hostName: !runsHere)
-            controls(without: actions.union([.pullRequest, .branch]), hostName: false)
+            controls(without: actions, updateTitle: false)
+            controls(without: actions.union([.pullRequest]), updateTitle: false)
+            controls(without: actions.union(runsHere ? [.pullRequest] : [.pullRequest, .branch]), hostName: !runsHere, updateTitle: false)
+            controls(without: actions.union([.pullRequest, .branch]), hostName: false, updateTitle: false)
             controls(without: actions.union([.pullRequest, .branch, .updateFromBase, .changes]), hostName: false)
         }
     }
 
-    private func controls(without dropped: Set<TitlebarItem> = [], hostName: Bool = true) -> some View {
+    private func controls(without dropped: Set<TitlebarItem> = [], hostName: Bool = true, updateTitle: Bool = true) -> some View {
         let items = model.settings.titlebarItems(on: side).filter {
             !dropped.contains($0) && model.showsTitlebarItem($0)
         }
         return HStack(spacing: side == .leading ? 4 : 2) {
-            ForEach(items, id: \.self) { control($0, hostName: hostName) }
+            ForEach(items, id: \.self) { control($0, hostName: hostName, updateTitle: updateTitle) }
         }
         .contextMenu { TitlebarItemsMenu(window: model) }
     }
 
-    @ViewBuilder private func control(_ item: TitlebarItem, hostName: Bool) -> some View {
+    @ViewBuilder private func control(_ item: TitlebarItem, hostName: Bool, updateTitle: Bool) -> some View {
         switch item {
         case .branch:
             if let repo = model.git { MacBranchControl(model: model, repo: repo) }
         case .updateFromBase:
-            TitlebarBaseUpdateControl(model: model)
+            TitlebarBaseUpdateControl(model: model, showsTitle: updateTitle)
         case .changes:
             if let repo = model.git {
                 let count = repo.status.changes.count + model.remoteChangeCount

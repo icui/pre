@@ -93,7 +93,8 @@ struct WorkspaceToolbarFit {
             items.insert(item)
         }
         let names: [(TitlebarItem, String, CGFloat)] = [
-            (.activity, TitlebarActivityControl.title(activity), 140), (.host, "Choose Host", 120),
+            (.activity, TitlebarActivityControl.title(activity), 140),
+            (.updateFromBase, model.pendingBaseUpdateTitle ?? "", 180), (.host, "Choose Host", 120),
             (.branch, model.switchingBranch ?? model.git.map(TitlebarBranchControl.name) ?? "", 140)
         ]
         // A chosen host's name is in its menu.
@@ -234,7 +235,7 @@ private struct WorkspaceToolbarControl: View {
                                       openChanges: { model.open(repo.changes) })
             }
         case .updateFromBase:
-            TitlebarBaseUpdateControl(model: model)
+            TitlebarBaseUpdateControl(model: model, showsTitle: showsName)
         case .changes:
             if let repo = model.git {
                 TitlebarChangesControl(count: model.changedFileCount) {

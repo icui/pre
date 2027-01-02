@@ -75,6 +75,8 @@ public extension GitChangesModel {
         return relation.base
     }
 
+    var pendingBaseUpdateTitle: String? { pendingBaseUpdate.map { "Update from “\($0)”" } }
+
     func mergeBranch(_ name: String) {
         guard let git, name != git.status.branch, git.operation == nil, branchMerge?.phase != .running else { return }
         let merge = BranchMerge(source: name, target: git.status.branch)

@@ -26,7 +26,7 @@ In **Edit Workspace…**, choose a local **Base Branch** or select **Automatic**
 
 If the saved base is missing, the editor shows its name and the fallback. Choose **Automatic** to forget the missing base, or pick a replacement.
 
-If Git can’t read a workspace, the reason appears under the row with **Return to Main**. With the sidebar hidden, choose **Return to Main Workspace** from the **Workspace** menu on Mac or the **⋯** menu on iPad. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
+If Git can’t read a workspace, the reason appears under the row with **Return to Main**. With the sidebar hidden, choose **Main** from the **Workspaces** menu. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
 
 Use the branch menu to change branches in place without changing the layout. Finish running work and save unsaved files first. To work in parallel, create another workspace.
 
@@ -138,7 +138,7 @@ Pre initially uses the branch you started from in **New Branch…**, **New Works
 
 Use **Customize Toolbar…** to show or hide **Update from Base**. The default toolbar hides it. If you’ve already changed which buttons are visible, it may be enabled already.
 
-When enabled, the down-arrow button appears when your branch is behind its base on this device. Click it to run **Update from**. The base stays unchanged, and the button disappears when you catch up.
+When enabled, a button such as **Update from “main”** appears when your branch is behind its base on this device. Click it to merge the base’s latest commits into your branch. In a narrow window, only its down arrow shows. The base stays unchanged, and the button disappears when you catch up.
 
 Before merging into another branch, commit or discard uncommitted files. **Sync and Merge** also needs work to be finished where the other branch is open, and no uncommitted edits there to files your branch changed. If something is in the way, Pre says what before it changes anything.
 

@@ -135,7 +135,6 @@ struct ContextCommands: Commands {
             windowCommandButton(.addReference, window)
             if let group = window?.workspaces {
                 WorkspacesMenu(group, newShortcut: window?.commands.menuShortcut(.newWorkspace).flatMap(KeyboardShortcut.init(chord:)))
-                ReturnToMainButton(group)
             }
             Divider()
             windowCommandButton(.newChat, window)
