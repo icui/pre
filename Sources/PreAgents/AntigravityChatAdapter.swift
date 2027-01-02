@@ -876,9 +876,9 @@ public struct AntigravityChatAdapter: ChatAdapter {
                 continuation.yield(.userInputResolved(id: id))
                 return true
             }
-            control.onSteer { draft in
+            control.onSteer { draft, help in
                 // The session already has the instructions and history; send the text and its context.
-                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, resumeSessionID: "steer"),
+                let text = AgentPromptBuilder.prompt(for: ChatTurnRequest(history: [], message: draft, help: help, resumeSessionID: "steer"),
                                                      imagePaths: true)
                 return connection.steer(turn, text)
             }

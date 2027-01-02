@@ -565,8 +565,9 @@ extension WorkspaceWindowModel {
         } else if let running = chats.session(id), running.isRunning {
             // A turn that takes messages mid-reply gets it now unless permissions, pinned skills
             // or the account changed or earlier follow-ups are already queued; otherwise it waits in the queue.
-            if willSteerChat(running), chatControls[id]?.steer(draft) == true {
-                chats.update(id) { $0.steer(draft) }
+            let help = helpSelector.passage(for: draft.text)
+            if willSteerChat(running), chatControls[id]?.steer(draft, help: help) == true {
+                chats.update(id) { $0.steer(draft, helpTopic: help?.label) }
             } else {
                 chats.update(id) { $0.send(draft) }
             }
@@ -696,7 +697,7 @@ extension WorkspaceWindowModel {
                 $0.run.apply(.turnStarted(turnID: nil))
             }
         } else if retryHistory == nil {
-            chats.update(id) { $0.send(draft, helpTopic: help.map { "\($0.topicTitle) › \($0.heading)" }) }
+            chats.update(id) { $0.send(draft, helpTopic: help?.label) }
         } else {
             chats.update(id) {
                 $0.run.isRunning = true

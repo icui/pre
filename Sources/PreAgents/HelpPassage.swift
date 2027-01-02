@@ -9,6 +9,9 @@ public struct HelpPassage: Codable, Hashable, Sendable {
     /// The section's Markdown, bounded.
     public var text: String
 
+    /// Names the passage on the message it was sent with.
+    public var label: String { "\(topicTitle) › \(heading)" }
+
     public init(topicID: String, topicTitle: String, heading: String, text: String) {
         self.topicID = topicID
         self.topicTitle = topicTitle

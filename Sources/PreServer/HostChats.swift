@@ -503,10 +503,10 @@ final class HostChats {
         case .userInput(let question, let response, let session, let account):
             try check(session, account)
             guard turn.questions.contains(where: { $0.id == question }), turn.control.answerUserInput(question, response) else { throw ServerFailure.staleAnswer }
-        case .steer(let draft, _):
+        case .steer(let draft, let help, _):
             guard draft.permission == turn.control.permission else { throw ServerFailure.staleAnswer }
             let paths = try place(images, of: draft, in: turn.images)
-            guard turn.control.steer(draft.placingImages(at: paths)) else { throw ServerFailure.staleAnswer }
+            guard turn.control.steer(draft.placingImages(at: paths), help: help) else { throw ServerFailure.staleAnswer }
         }
     }
 

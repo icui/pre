@@ -526,7 +526,7 @@ extension IPadModel: RemoteChatCoordinator {
         chats.update(id) {
             $0.writeWait = nil
             $0.queue.removeFirst()
-            $0.send(draft)
+            $0.send(draft, helpTopic: HelpContextSelector.bundled.passage(for: draft.text)?.label)
         }
         guard let sent = chats.session(id)?.messages.last else { return }
         startChat(id, draft: draft, sent: sent, history: session.messages, session: session)
@@ -562,6 +562,7 @@ extension IPadModel: RemoteChatCoordinator {
                 let planAccess = await grantPlan(to: session, over: ready.connection)
                 try await launchRemoteTurn(id, draft: draft, history: history, host: host, ready: ready,
                     account: account, executable: Self.hostExecutable(provider, settings),
+                    help: HelpContextSelector.bundled.passage(for: draft.text),
                     skills: skills, plan: planAccess, wanted: wanted)
                 chatStarts[id] = nil
                 checkpointChats()

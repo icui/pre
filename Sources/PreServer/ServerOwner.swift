@@ -626,7 +626,7 @@ public final class ServerOwner {
                 throw ServerFailure.invalidRequest(message: "unreadable chat input")
             }
             var images: [UUID: Data] = [:]
-            if case .steer(_, let sent) = input { images = try takeImages(sent, in: workspace) }
+            if case .steer(_, _, let sent) = input { images = try takeImages(sent, in: workspace) }
             try chats.input(input, to: id, images: images)
             return .ok
         case .closeChat(let session):

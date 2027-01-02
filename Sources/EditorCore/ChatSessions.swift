@@ -734,10 +734,10 @@ public struct ChatSession: Identifiable, Equatable, Sendable {
 
     /// Adds a message the running turn took mid-reply (steering). The reply continues in a new
     /// assistant message below it.
-    public mutating func steer(_ draft: ChatDraft) {
+    public mutating func steer(_ draft: ChatDraft, helpTopic: String? = nil) {
         recordUse()
         messages.append(ChatMessage(role: .user, text: draft.text, displayText: draft.displayText,
-                                    attachments: draft.attachments,
+                                    attachments: draft.attachments, helpTopic: helpTopic,
                                     permission: draft.permission, skills: draft.skills))
         streamingMessageID = nil
     }

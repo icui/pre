@@ -67,7 +67,7 @@ import Testing
             _ = try await connection.saveAgentProfiles([HostAgentProfile(
                 name: "Work", claudeConfigDir: "~/.claude-work",
                 environment: ["PATH": scripts + ":/usr/bin:/bin", "FAKE_CLAUDE_LAUNCH_LOG": home + "/launches",
-                              "FAKE_CLAUDE_STDIN_LOG": home + "/stdin"])], replacing: [])
+                              "FAKE_CLAUDE_STDIN_LOG": home + "/stdin", "FAKE_CODEX_STDIN_LOG": home + "/codex-stdin"])], replacing: [])
         }
 
         /// The worktree again, after committing `files` here.
@@ -137,6 +137,24 @@ import Testing
 
         try await until("replayed") { fresh.isOver }
         #expect(fresh.approvals.isEmpty && fresh.text == "Answered allow.")
+    }
+
+    /// A question about Pre sent into a running reply takes its Help passage to the host's agent.
+    @Test func aSteeredMessageTakesItsHelpToTheHost() async throws {
+        let s = try await Setup()
+        defer { s.end() }
+        let account = AgentAccountBinding.host(s.host.id, profile: "Work")
+        let request = ChatTurnRequest(history: [], message: ChatDraft(text: "wait for more"))
+        let turn = s.follow(try await RemoteChat.start(HostChatTurn(provider: .codex, executable: "fake-codex-server.sh", request: request),
+                                                       in: s.folder.worktree, path: s.folder.path, account: account, host: s.host, over: s.connection))
+        try await until("replying") { !turn.text.isEmpty }
+        let help = HelpPassage(topicID: "04-tasks", topicTitle: "Tasks", heading: "Define a task", text: "Open tasks.json.")
+        let outcome = await turn.chat.steer(ChatDraft(text: "How do I define a task?"), help: help, folder: s.repo, workspace: s.repo)
+        #expect(outcome == .taken)
+        try await until("over") { turn.isOver }
+        let steered = try String(contentsOfFile: s.home + "/codex-stdin", encoding: .utf8)
+            .split(separator: "\n").filter { $0.contains("\"turn/steer\"") }
+        #expect(steered.count == 1 && steered[0].contains("How do I define a task?") && steered[0].contains("Open tasks.json."))
     }
 
     /// The person answered, but Pre quit before the host got it: the saved chat no longer has the

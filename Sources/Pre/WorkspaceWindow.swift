@@ -167,8 +167,7 @@ final class WorkspaceWindowModel: ObservableObject {
     var codexSkillsFolder: URL?
     var codexSkillsTask: Task<Void, Never>?
     /// Chooses the bundled Help passage for chat questions about Pre.
-    lazy var helpSelector = HelpContextSelector(
-        folder: Bundle.main.resourceURL?.appendingPathComponent("Help") ?? URL(fileURLWithPath: "/nonexistent"))
+    var helpSelector: HelpContextSelector { .bundled }
     /// Each terminal's view and PTY, kept for the session's lifetime.
     var terminalControllers: [SmartEntry.ID: TerminalController] = [:]
     /// The terminal that last had keyboard focus, which Show Terminal (⌘J) brings back.

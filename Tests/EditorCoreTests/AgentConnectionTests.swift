@@ -175,14 +175,14 @@ import Testing
             session.apply(event)
             if !steered, case .assistantTextDelta = event {
                 let draft = ChatDraft(text: "Also say hi")
-                #expect(control.steer(draft))
+                #expect(control.steer(draft, help: HelpPassage(topicID: "04-tasks", topicTitle: "Tasks", heading: "Define a task", text: "Open tasks.json.")))
                 session.steer(draft)
                 steered = true
             }
         }
         #expect(steered)
         #expect(!control.steer(ChatDraft(text: "too late")))
-        #expect(logs.written.contains { $0.contains("\"id\":10") && $0.contains("Also say hi") })
+        #expect(logs.written.contains { $0.contains("\"id\":10") && $0.contains("Also say hi") && $0.contains("Define a task") && $0.contains("Open tasks.json.") })
         #expect(session.messages.map(\.role) == [.user, .assistant, .user, .assistant])
         #expect(session.messages.last?.text.hasPrefix("Steered in ") == true)
         #expect(!session.isRunning && session.run.lastFailure == nil)

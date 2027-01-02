@@ -57,6 +57,10 @@ public struct HelpContextSelector: Sendable {
         self.init(topics: topics)
     }
 
+    /// The app's own Help folder, read once. Mac and iPad chats both choose from it.
+    public static let bundled = HelpContextSelector(
+        folder: Bundle.main.resourceURL?.appendingPathComponent("Help") ?? URL(fileURLWithPath: "/nonexistent"))
+
     /// Longest passage handed over, in characters.
     public static let passageLimit = 2000
 
