@@ -11,8 +11,8 @@
   "order" : 190,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Unify Find in Files between Mac and iPad",
-  "updatedAt" : "2027-01-01T23:41:02.641Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2027-01-02T03:25:55.380Z",
+  "updatedBy" : "human"
 }

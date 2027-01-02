@@ -11,8 +11,8 @@
   "order" : 89.9296875,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Cut this project over to per-branch host worktrees",
-  "updatedAt" : "2026-12-31T01:11:52.111Z",
+  "updatedAt" : "2027-01-02T03:25:51.297Z",
   "updatedBy" : "human"
 }

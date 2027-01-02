@@ -1,5 +1,5 @@
 {
-  "archived" : false,
+  "archived" : true,
   "blockerNote" : "",
   "blockerStepIDs" : [
 
@@ -13,6 +13,6 @@
   "schemaVersion" : 1,
   "status" : "deferred",
   "title" : "Add content coloring system for editor and terminal",
-  "updatedAt" : "2026-12-23T19:01:29.035Z",
-  "updatedBy" : "agent:antigravity"
+  "updatedAt" : "2027-01-02T03:26:57.066Z",
+  "updatedBy" : "human"
 }

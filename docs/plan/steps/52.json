@@ -11,8 +11,8 @@
   "order" : 79.875,
   "priority" : "future",
   "schemaVersion" : 1,
-  "status" : "deferred",
+  "status" : "done",
   "title" : "Bring a worktree chat's work back",
-  "updatedAt" : "2026-12-25T19:08:06.870Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2027-01-02T03:26:04.488Z",
+  "updatedBy" : "human"
 }

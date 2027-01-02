@@ -11,8 +11,8 @@
   "order" : 89.953125,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "started",
+  "status" : "done",
   "title" : "Update design, help docs and test cleanup for per-branch host worktrees",
-  "updatedAt" : "2026-12-31T01:37:46.754Z",
+  "updatedAt" : "2027-01-02T03:25:53.080Z",
   "updatedBy" : "human"
 }

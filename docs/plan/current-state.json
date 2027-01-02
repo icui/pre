@@ -2,9 +2,9 @@
   "needsHumanCheck" : [
 
   ],
-  "next" : "Merge neat-meadow (`7b59bf3`) into main, cherry-pick `241b080` from gentle-creek and drop its four sync-patch commits, commit the updated plan to main, then start step 67 on a clean branch from main.",
+  "next" : "",
   "schemaVersion" : 1,
   "summary" : "Mac and iPad share workspace navigation, gestures, task controls, Settings, the chat UI and the run location button. Local editing and Git, server deployment, host terminals, remote builds, remote chats on both clients (steps 8 and 59), Changed Files for remote turns (step 29), host worktree hooks (step 66), and physical iPad verification (39–46) are done. Step 14 stays deferred pending a separate decision.\n\nDecision 29 replaces synced folders and quick host worktrees with one commit-synced remote worktree per local branch. Step 67 adds the engine beside the old one, 68 adds the shared UI, and 69 switches both apps and deletes the old code. Step 71 clears this project's old host folders before the new version is installed. Step 70 updates the docs. Steps 63–65 and decisions 21, 22, 26 and 27 are archived.\n\nBranch cleanup before step 67:\n\n- `neat-meadow`: merge `7b59bf3`, the CRLF revert fix, into `main`.\n- `gentle-creek`: drop the four sync-patch commits `13e1284`, `748ce39`, `9d93914` and `b62fcfb`. Cherry-pick `241b080` first. It's a separate change that puts Show in Changes on chat cards and isn't in the `main` last seen on the host (`d70f838`).\n- Commit the updated `docs/plan/` to `main` before branching.\n\nRemote recovery evidence, direct Linux timings and incremental cache reuse are in docs/remote-recovery-validation.md.",
-  "updatedAt" : "2026-12-30T20:41:53.510Z",
-  "updatedBy" : "agent:claude"
+  "updatedAt" : "2027-01-02T03:27:36.220Z",
+  "updatedBy" : "human"
 }
