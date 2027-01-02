@@ -1855,7 +1855,8 @@ public enum WorkspaceSearchEngine {
                 return (gitFiles, 0)
             }
         }
-        return walkFiles(root: root.url, respectGitignore: respectGitignore)
+        let walked = walkFiles(root: root.url, respectGitignore: respectGitignore)
+        return (walked.files, walked.inaccessible)
     }
 
     private static func discoverWithGit(
@@ -1884,7 +1885,9 @@ public enum WorkspaceSearchEngine {
         walkFiles(root: root, respectGitignore: respectGitignore).files
     }
 
-    private static func walkFiles(root: URL, respectGitignore: Bool) -> (files: [String], inaccessible: Int) {
+    /// The project's files and folders by relative path, without what `.gitignore` leaves out. Folders
+    /// that can't be read are only counted.
+    static func walkFiles(root: URL, respectGitignore: Bool) -> (files: [String], folders: [String], inaccessible: Int) {
         var inaccessible = 0
         let fileManager = FileManager.default
         let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL
@@ -1897,6 +1900,7 @@ public enum WorkspaceSearchEngine {
         }
 
         var results: [String] = []
+        var folders: [String] = []
         func walk(directory: URL, relativeDir: String, filter: GitIgnoreFilter) {
             if Task.isCancelled { return }
             let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey, .isPackageKey, .isSymbolicLinkKey]
@@ -1919,6 +1923,7 @@ public enum WorkspaceSearchEngine {
                     continue
                 }
                 if isDir {
+                    folders.append(relPath)
                     var childFilter = filter
                     if respectGitignore {
                         let nestedIgnore = child.appending(path: ".gitignore", directoryHint: .notDirectory)
@@ -1933,7 +1938,7 @@ public enum WorkspaceSearchEngine {
             }
         }
         walk(directory: resolvedRoot, relativeDir: "", filter: rootFilter)
-        return (results, inaccessible)
+        return (results, folders, inaccessible)
     }
 
     public static func hasExcludedComponent(_ relativePath: String) -> Bool {

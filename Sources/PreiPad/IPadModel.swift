@@ -1117,6 +1117,40 @@ final class IPadModel: ObservableObject {
         EntryPlacement.opensAsPopup(entry, in: area.layout, settings: settings)
     }
 
+    /// Whether `perform` opens a popup by default, or nil for a command without a choice of placement.
+    func opensAsPopup(_ command: EditorCommand) -> Bool? {
+        let entry: SmartEntry
+        switch command {
+        case .home: entry = .home(pinned: true)
+        case .settings: entry = .settings()
+        case .findInFiles: entry = .find()
+        case .userGuide: entry = .userGuide
+        case .nextUnread:
+            guard let nextUnreadEntry else { return nil }
+            entry = nextUnreadEntry
+        case .showHistory:
+            if area.isLaunchingPopup { return true }
+            entry = .history()
+        // These stack on an open popup.
+        case .newChat, .newFile, .showProblems, .showPlan, .newTerminal, .showTerminal:
+            // From a terminal, Show Terminal goes back to where it was shown from.
+            if command == .showTerminal, focusedTerminalID != nil { return nil }
+            if area.popup != nil, command != .newTerminal || runHost != nil { return true }
+            switch command {
+            case .showProblems: entry = .problems()
+            case .showPlan: entry = .plan(for: plan.document)
+            case .showTerminal:
+                let active = terminals.active, usable = active.filter { $0.starting?.failure == nil }
+                entry = (usable.first { $0.id == lastTerminalID } ?? usable.last ?? active.last)?.entry ?? .terminalLauncher
+            case .newTerminal: entry = .terminalLauncher
+            // Something new is in no pane yet, so only the layout decides.
+            default: return area.layout.slots.count > 1 && area.layout.availableSlot() == nil
+            }
+        default: return nil
+        }
+        return opensAsPopup(entry)
+    }
+
     func newPopup() {
         area.openPopup(.popupLauncher)
     }
@@ -1936,7 +1970,6 @@ final class IPadModel: ObservableObject {
 
     /// One explorer per folder, kept so its expanded folders and view survive switching entries.
     private(set) var explorers: [URL: FileExplorerModel] = [:]
-    private var explorerChanges: [URL: AnyCancellable] = [:]
 
     func explorer(for folder: URL) -> FileExplorerModel? {
         let folder = FileNode.canonical(folder)
@@ -1944,8 +1977,6 @@ final class IPadModel: ObservableObject {
         guard let workspace else { return nil }
         let explorer = FileExplorerModel(root: folder, mode: .tree) { try CoordinatedFiles.children(of: $0, in: workspace) }
         explorers[folder] = explorer
-        // The command palette searches the listings.
-        explorerChanges[folder] = explorer.$outline.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
         return explorer
     }
 

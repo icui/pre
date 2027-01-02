@@ -11,8 +11,8 @@
   "order" : 220,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Search the entire project from the iPad command bar",
-  "updatedAt" : "2027-01-02T03:30:10.074Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2027-01-02T03:48:03.341Z",
+  "updatedBy" : "human"
 }

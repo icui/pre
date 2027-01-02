@@ -6,6 +6,12 @@ On iPad, tap the command bar in the title bar, then tap a result. With a keyboar
 
 A file, folder, or sidebar entry you pick follows the window's pane rule: it focuses an existing pane, fills a single pane or an empty/provisional split slot, or opens as a popup when every pane in a split layout is permanent. Press **⌥Return** (or **⌥-click** a result) to use the alternate placement (popup instead of pane, or pane instead of popup).
 
+## Find files on iPad
+
+The command bar searches the whole project, including folders you haven't opened. Type part of a name or path, such as `chats` or `Sources/Pre/ChatsUI.swift`; files with the same name show their folder. Items `.gitignore` excludes don't appear unless they're already in the sidebar, such as a file you opened recently. To open any other, type its exact path. Paths outside the project aren't available.
+
+Touch and hold a result and choose **Open as Popup** or **Open in Pane** to use the alternate placement. With a keyboard, press **⌥Return** or **⌥-click**. Start with `/` to search only commands.
+
 ## Query prefixes and examples
 
 | What you type | What it does |
