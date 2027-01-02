@@ -95,7 +95,7 @@ public struct GitWorkspace: Equatable, Sendable {
     public let commits: [SmartEntry]
     /// Local branch names.
     public let branches: [String]
-    /// The branch the current one was created from in Pre, if that's known.
+    /// The saved base of this branch, even if the base no longer exists.
     public let recordedBase: String?
     /// Nil without a base branch, or when Git couldn't compare them.
     public var baseRelation: GitBaseRelation?
@@ -181,7 +181,7 @@ public struct GitWorkspace: Equatable, Sendable {
         return [name, "main", "master"].compactMap { $0 }.first(where: branches.contains)
     }
 
-    /// Where the current branch goes back to: the branch it was created from, else the default branch. Nil on the default branch itself.
+    /// Where the current branch goes back to: its saved base, else the default branch. Nil on the default branch itself.
     public func baseBranch(configuredDefault: String?) -> String? {
         let main = defaultBranch(configured: configuredDefault)
         guard let current = checkedOutBranch, current != main else { return nil }

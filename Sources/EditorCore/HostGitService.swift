@@ -168,6 +168,11 @@ public struct HostGitService: GitService, GitWorktrees {
         return output.outcome.isSuccess && !base.isEmpty ? base : nil
     }
 
+    public func setBranchBase(_ base: String?, for branch: String) async throws {
+        let key = GitBranch.baseKey(branch)
+        try await write(base.map { ["config", "--local", key, $0] } ?? ["config", "--local", "--unset", key])
+    }
+
     public func aheadBehind(base: String) async throws -> (ahead: Int, behind: Int) {
         let args = ["rev-list", "--left-right", "--count", "HEAD...refs/heads/" + base, "--"]
         let counts = String(decoding: try await read(args), as: UTF8.self).split(whereSeparator: \.isWhitespace).compactMap { Int($0) }

@@ -6,6 +6,8 @@ import SwiftUI
     var workspaces: ProjectWorkspaces<Self>? { get set }
     var checkoutRoot: URL? { get }
     var git: GitWorkspace? { get }
+    var gitService: (any GitService)? { get }
+    var configuredDefaultBranch: String? { get }
     /// Why Git can’t read this checkout, once a refresh has failed.
     var checkoutProblem: String? { get }
     var checkoutBusy: Bool { get }
@@ -232,7 +234,11 @@ import SwiftUI
     func isUnread(_ id: UUID) -> Bool { models[id]?.checkoutEntries.contains(where: \.isUnread) ?? false }
 
     func draft(editing item: Item?) -> WorkspaceDraft {
-        if let item { return WorkspaceDraft(id: item.id, name: item.name, symbol: symbol(item), color: color(item)) }
+        if let item {
+            let model = models[item.id]
+            return WorkspaceDraft(id: item.id, name: item.name, symbol: symbol(item), color: color(item),
+                                  git: model?.git, configuredDefault: model?.configuredDefaultBranch)
+        }
         let symbols = items.map(symbol), colors = items.map(color)
         return WorkspaceDraft(id: nil, name: "",
                               symbol: WorkspaceIcon.all.first { !symbols.contains($0) } ?? WorkspaceIcon.all[0],
@@ -241,7 +247,22 @@ import SwiftUI
 
     func save(_ draft: WorkspaceDraft) async {
         guard let id = draft.id else { return await create(branch: draft.trimmedBranch, name: draft.trimmedName, symbol: draft.symbol, color: draft.color) }
-        guard let i = items.firstIndex(where: { $0.id == id }), !draft.trimmedName.isEmpty else { return }
+        guard !draft.trimmedName.isEmpty else { return }
+        if let branch = draft.editingBranch, draft.base != draft.originalBase {
+            guard let model = models[id], let git = model.git, git.checkedOutBranch == branch,
+                  let service = model.gitService, draft.base.map(git.branches.contains) ?? true else {
+                error = "The available branches changed. Open Edit Workspace again to choose a base."
+                return
+            }
+            do {
+                try await service.setBranchBase(draft.base, for: branch)
+                model.refreshCheckout()
+            } catch {
+                self.error = error.localizedDescription
+                return
+            }
+        }
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         catalog.items[i].name = draft.trimmedName
         catalog.items[i].symbol = draft.symbol
         catalog.items[i].color = draft.color

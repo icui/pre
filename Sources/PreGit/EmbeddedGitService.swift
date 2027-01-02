@@ -89,6 +89,10 @@ public struct EmbeddedGitService: GitService {
         try withRepository { try $0.configString(GitBranch.baseKey(branch)) }
     }
 
+    public func setBranchBase(_ base: String?, for branch: String) async throws {
+        try withRepository { try $0.setConfigString(GitBranch.baseKey(branch), value: base) }
+    }
+
     public func aheadBehind(base: String) async throws -> (ahead: Int, behind: Int) {
         try withRepository { try $0.aheadBehind(base: base) }
     }

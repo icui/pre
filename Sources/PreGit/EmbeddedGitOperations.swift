@@ -835,12 +835,16 @@ extension GitRepository {
         return true
     }
 
-    /// Sets a local repository configuration string.
-    public func setConfigString(_ name: String, value: String) throws {
+    /// Sets or removes a local repository configuration string.
+    public func setConfigString(_ name: String, value: String?) throws {
         var config: OpaquePointer?
         try GitError.check(git_repository_config(&config, pointer))
         defer { git_config_free(config) }
-        try GitError.check(git_config_set_string(config, name, value))
+        if let value {
+            try GitError.check(git_config_set_string(config, name, value))
+        } else {
+            try GitError.check(git_config_delete_entry(config, name))
+        }
     }
 
     /// Removes `.lock` files under the Git directory after explicit user confirmation.

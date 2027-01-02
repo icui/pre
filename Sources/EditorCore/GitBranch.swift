@@ -2,7 +2,7 @@ import Foundation
 
 /// Listing local branches for the branch menu. Writes go through `GitService`.
 public enum GitBranch {
-    /// Configuration that names the branch `name` was created from in Pre. Git itself doesn't record it, and deletes this with the branch.
+    /// Local base for `name`, initially the branch it was created from in Pre. Git itself doesn't record it, and deletes this with the branch.
     public static func baseKey(_ name: String) -> String { "branch.\(name).pre-base" }
 
     /// Lists local branch names, NUL-terminated so any name parses. `lstrip=2` rather than

@@ -20,7 +20,11 @@ The sidebar then changes in place. Entries both workspaces have stay where they 
 
 To change a workspace's name, color or icon, touch and hold (or right-click) it and choose **Edit Workspace…**. **Delete Workspace…** is in the same menu, except for the first workspace.
 
- If Git can’t read a workspace, the reason appears under the row with **Return to Main**. With the sidebar hidden, choose **Return to Main Workspace** from the **Workspace** menu on Mac or the **⋯** menu on iPad. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
+In **Edit Workspace…**, choose a local **Base Branch** or select **Automatic** to follow the project’s default branch. Choose **Done** to save. The choice follows the checked-out branch and controls **Update from Base** and **Sync and Merge**. It doesn’t merge or switch branches. The default branch itself and a detached HEAD have no base selector.
+
+If the saved base is missing, the editor shows its name and the fallback. Choose **Automatic** to forget the missing base, or pick a replacement.
+
+If Git can’t read a workspace, the reason appears under the row with **Return to Main**. With the sidebar hidden, choose **Return to Main Workspace** from the **Workspace** menu on Mac or the **⋯** menu on iPad. Open a recent file, chat, terminal or task run labeled with another workspace’s name to go there. Dragging a shared row opens it in its own workspace, using the focused pane there for placement. On iPad, **Peek** also switches to that workspace and opens a popup. An empty pane offers active items from the current workspace only. All workspaces use the project’s [tasks](04-terminal-and-tasks.md) and settings. On iPad, editing the tasks file switches to **Main**.
 
 Use the branch menu to change branches in place without changing the layout. Finish running work and save unsaved files first. To work in parallel, create another workspace.
 
@@ -128,7 +132,7 @@ The branch menu in the title bar and **Changes** names the branch the current on
 
 While one of these runs, the branch button in the title bar shows a spinner, then a checkmark for a moment when it finishes. **Changes** shows the result.
 
-Pre remembers where a branch came from when you create it with **New Branch…**, **New Workspace…** or **New Worktree**. For other branches, and once that branch is deleted, it uses the default branch.
+Pre initially uses the branch you started from in **New Branch…**, **New Workspace…** or **New Worktree**. If no base is saved or it’s missing locally, Pre uses the default branch when available. You can change the base in **Edit Workspace…**.
 
 Use **Customize Toolbar…** to show or hide **Update from Base**. The default toolbar hides it. If you’ve already changed which buttons are visible, it may be enabled already.
 

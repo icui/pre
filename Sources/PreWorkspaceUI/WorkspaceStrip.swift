@@ -421,7 +421,7 @@ private struct StripScroll: NSViewRepresentable {
 }
 #endif
 
-/// Name, color and icon, and the branch for a new workspace.
+/// A new workspace’s branch, or the base of an existing workspace’s branch.
 @MainActor final class WorkspaceDraft: ObservableObject, Identifiable {
     /// Nil for a new workspace.
     let id: UUID?
@@ -430,7 +430,20 @@ private struct StripScroll: NSViewRepresentable {
     @Published var symbol: String
     @Published var color: WorkspaceColor
 
-    init(id: UUID?, name: String, symbol: String, color: WorkspaceColor) {
+    let editingBranch: String?
+    let defaultBranch: String?
+    let localBases: [String]
+    let originalBase: String?
+    @Published var base: String?
+
+    init(id: UUID?, name: String, symbol: String, color: WorkspaceColor,
+         git: GitWorkspace? = nil, configuredDefault: String? = nil) {
+        let current = git?.checkedOutBranch
+        editingBranch = current
+        defaultBranch = git?.defaultBranch(configured: configuredDefault)
+        localBases = git?.branches.filter { $0 != current } ?? []
+        originalBase = git?.recordedBase
+        base = git?.recordedBase
         self.id = id
         self.name = name
         self.symbol = symbol
@@ -470,6 +483,9 @@ struct WorkspaceEditor: View {
                 } footer: { Text("Enter an existing branch or a new branch to create from the current commit.") }
             } else {
                 Section { TextField("Name", text: $draft.name) }
+                if let branch = draft.editingBranch, branch != draft.defaultBranch {
+                    baseSection(for: branch)
+                }
             }
             Section("Color") {
                 grid(WorkspaceColor.allCases, id: \.self) { choice in
@@ -501,6 +517,30 @@ struct WorkspaceEditor: View {
                     save()
                 }
                 .disabled(!draft.isComplete)
+            }
+        }
+    }
+
+    private func baseSection(for branch: String) -> some View {
+        let automatic = draft.defaultBranch.map { "Automatic (\($0))" } ?? "Automatic"
+        let missing = draft.originalBase.flatMap { draft.localBases.contains($0) ? nil : $0 }
+        return Section {
+            Picker("Base Branch", selection: $draft.base) {
+                Text(automatic).tag(String?.none)
+                if let missing, draft.base == missing {
+                    Text("Missing (\(missing))").tag(Optional(missing)).disabled(true)
+                }
+                ForEach(draft.localBases, id: \.self) { name in
+                    Text(verbatim: name).tag(Optional(name))
+                }
+            }
+            .pickerStyle(.menu)
+        } footer: {
+            if let missing, draft.base == missing {
+                let fallback = draft.defaultBranch.map { "Using “\($0)” instead." } ?? "No default branch is available."
+                Label("“\(missing)” is no longer available locally. \(fallback)", systemImage: "exclamationmark.triangle")
+            } else {
+                Text("Used for Update from Base and Sync and Merge on “\(branch)”. Changing it won’t merge any commits.")
             }
         }
     }
