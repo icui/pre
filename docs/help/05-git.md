@@ -20,6 +20,8 @@ The sidebar then changes in place. Entries both workspaces have stay where they 
 
 Touch and hold (or right-click) an icon to see its name and branch. Choose **Edit Workspace…** there to change the name, color or icon, **New Workspace…** to add another, or **Delete Workspace…** (not for the first workspace). The **Workspaces** menu has the same commands for the current workspace.
 
+**New Workspace…** is also in the branch menu, under **New Branch…**, and in the command bar (**⌘L**). From there, a new branch starts at the current workspace’s latest commit. You can give the command a shortcut in **Settings → Keyboard Shortcuts**.
+
 In **Edit Workspace…**, choose a local **Base Branch** or select **Automatic** to follow the project’s default branch. Choose **Done** to save. The choice follows the checked-out branch and controls **Update from Base** and **Sync and Merge**. It doesn’t merge or switch branches. The default branch itself and a detached HEAD have no base selector.
 
 If the saved base is missing, the editor shows its name and the fallback. Choose **Automatic** to forget the missing base, or pick a replacement.

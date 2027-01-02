@@ -242,6 +242,7 @@ struct IPadCommands: Commands {
             button(.newFile)
             button(.newFolder)
             button(.openFolder)
+            button(.newWorkspace)
         }
         CommandGroup(replacing: .saveItem) {
             button(.save)

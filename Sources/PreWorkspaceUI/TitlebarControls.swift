@@ -116,6 +116,7 @@ public struct TitlebarBranchControl: View {
     let worktrees: Worktrees?
     let switchBranch: (String) -> Void
     let newBranch: () -> Void
+    let newWorkspace: () -> Void
     let canMerge: Bool
     let configuredDefaultBranch: String?
     let mergeHostStatus: GitMergeHostStatus?
@@ -126,7 +127,7 @@ public struct TitlebarBranchControl: View {
     @StateObject private var checkmark = MergeCheckmark()
 
     public init(repo: GitWorkspace, switchingTo: String? = nil, merge: BranchMerge?, showsName: Bool = true, worktrees: Worktrees? = nil,
-                switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?, mergeHostStatus: GitMergeHostStatus?,
+                switchBranch: @escaping (String) -> Void, newBranch: @escaping () -> Void, newWorkspace: @escaping () -> Void, canMerge: Bool, configuredDefaultBranch: String?, mergeHostStatus: GitMergeHostStatus?,
                 updateFrom: @escaping (_ base: String) -> Void, syncAndMerge: @escaping (_ base: String) -> Void,
                 mergeInto: @escaping (_ target: String) -> Void, openChanges: @escaping () -> Void) {
         self.repo = repo
@@ -136,6 +137,7 @@ public struct TitlebarBranchControl: View {
         self.worktrees = worktrees
         self.switchBranch = switchBranch
         self.newBranch = newBranch
+        self.newWorkspace = newWorkspace
         self.canMerge = canMerge
         self.configuredDefaultBranch = configuredDefaultBranch
         self.mergeHostStatus = mergeHostStatus
@@ -184,6 +186,8 @@ public struct TitlebarBranchControl: View {
                 .disabled(progress != nil)
             }
             Button("New Branch…", action: newBranch)
+                .disabled(progress != nil)
+            Button("New Workspace…", action: newWorkspace)
                 .disabled(progress != nil)
             BranchMergeItems(repo: repo, configuredDefaultBranch: configuredDefaultBranch, mergeHostStatus: mergeHostStatus,
                              update: updateFrom, sync: syncAndMerge, merge: mergeInto)

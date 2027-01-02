@@ -47,6 +47,7 @@ extension WorkspaceWindowModel {
         case .openContainingFolder: return canOpenContainingFolderTarget
         case .revealInFinder: return canRevealTargetInFinder
         case .openFolder: return chooseMainFolder != nil
+        case .newWorkspace: return workspaces?.canCreate == true
         case .addReference, .newTerminal, .newTerminalWithOptions, .showTerminal, .findInFiles, .showHistory, .editWorkspaceTasks, .createExampleTasks:
             return mainFolder != nil
         case .clearTerminal, .clearTerminalScrollback: return terminalFocused ?? (focusedTerminal != nil)
@@ -133,7 +134,7 @@ struct ContextCommands: Commands {
             .commandShortcut(.openFolder, window?.commands ?? CommandRegistry())
             windowCommandButton(.addReference, window)
             if let group = window?.workspaces {
-                WorkspacesMenu(group)
+                WorkspacesMenu(group, newShortcut: window?.commands.menuShortcut(.newWorkspace).flatMap(KeyboardShortcut.init(chord:)))
                 ReturnToMainButton(group)
             }
             Divider()
@@ -210,6 +211,7 @@ extension WorkspaceWindowModel {
         case .userGuide: showGuide(asPopup: asPopup)
         case .settings: showSettings(asPopup: asPopup)
         case .addReference: WorkspaceRegistry.shared.chooseReferences(for: self)
+        case .newWorkspace: workspaces?.newWorkspace()
         case .newTerminal: newTerminal(asPopup: asPopup)
         case .newTerminalWithOptions: showTerminalOptions()
         case .newChat: newChat(asPopup: asPopup)

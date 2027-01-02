@@ -1628,7 +1628,7 @@ final class IPadModel: ObservableObject {
     static let menuCommands: [EditorCommand] = [
         .home, .save, .togglePreview, .close, .closeSplit, .expandPopup, .splitRight, .splitLeft, .splitAbove, .splitBelow,
         .resetSplitSizes, .newChat, .newTerminal, .newTerminalWithOptions, .showTerminal, .clearTerminal, .clearTerminalScrollback,
-        .newFile, .newFolder, .openFolder, .closeOtherPanes, .showProblems,
+        .newFile, .newFolder, .openFolder, .newWorkspace, .closeOtherPanes, .showProblems,
         .find, .findAndReplace, .findInFiles, .findNext, .findPrevious, .findSelection, .showHistory, .nextUnread, .settings, .userGuide
     ] + PlanModel.menuGroups.flatMap(\.self)
 
@@ -1640,6 +1640,7 @@ final class IPadModel: ObservableObject {
         let layout = area.layout
         switch command {
         case .home: return workspace == nil
+        case .newWorkspace: return workspaces?.canCreate == true
         case .settings, .unifiedInput, .userGuide, .openFolder: return true
         case .togglePreview:
             if let file = area.activeEntry.flatMap({ SmartEntry.HostFile($0) }) { return canPreviewText(URL(filePath: file.path)) }
@@ -1693,6 +1694,7 @@ final class IPadModel: ObservableObject {
             if let asPopup { open(addChat().entry, asPopup: asPopup) } else { newChat() }
         case .newTerminal: newTerminal(asPopup: asPopup)
         case .newTerminalWithOptions: showTerminalOptions()
+        case .newWorkspace: workspaces?.newWorkspace()
         case .showTerminal: showTerminal(asPopup: asPopup)
         case .clearTerminal: if let id = focusedTerminalID { clearTerminalScreen(id) }
         case .clearTerminalScrollback: if let id = focusedTerminalID { clearTerminalScrollback(id) }

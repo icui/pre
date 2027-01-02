@@ -216,6 +216,12 @@ import SwiftUI
 
     func branch(_ id: UUID) -> String? { models[id]?.git?.checkedOutBranch }
 
+    public var canCreate: Bool { !working && canBranch(from: current) }
+    /// Asks for a workspace that starts where the current one is.
+    public func newWorkspace() {
+        if canCreate { editing = draft(from: current) }
+    }
+
     func canBranch(from item: Item) -> Bool { models[item.id]?.git != nil }
 
     func id(of model: Model) -> UUID? { models.first { $0.value === model }?.key }
@@ -400,7 +406,13 @@ public struct ReturnToMainButton<Model: CheckoutModel>: View {
 /// Every workspace by name, and the commands for them. For menus that stay reachable with the sidebar hidden.
 public struct WorkspacesMenu<Model: CheckoutModel>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
-    public init(_ group: ProjectWorkspaces<Model>) { self.group = group }
+    let newShortcut: KeyboardShortcut?
+
+    /// `newShortcut` is for a menu bar, where the item answers to it.
+    public init(_ group: ProjectWorkspaces<Model>, newShortcut: KeyboardShortcut? = nil) {
+        self.group = group
+        self.newShortcut = newShortcut
+    }
 
     public var body: some View {
         if group.showsPicker(for: group.active) {
@@ -412,7 +424,7 @@ public struct WorkspacesMenu<Model: CheckoutModel>: View {
                         }
                     }
                 }
-                WorkspaceCommands(group: group, item: group.current)
+                WorkspaceCommands(group: group, item: group.current, newShortcut: newShortcut)
             }
             .disabled(group.working)
         }
@@ -423,9 +435,11 @@ public struct WorkspacesMenu<Model: CheckoutModel>: View {
 struct WorkspaceCommands<Model: CheckoutModel>: View {
     @ObservedObject var group: ProjectWorkspaces<Model>
     let item: ProjectWorkspaces<Model>.Item
+    var newShortcut: KeyboardShortcut?
 
     var body: some View {
         Button("New Workspace…", systemImage: "plus") { group.editing = group.draft(from: item) }
+            .keyboardShortcut(newShortcut)
             .disabled(!group.canBranch(from: item))
         Button("Edit Workspace…", systemImage: "pencil") { group.editing = group.draft(editing: item) }
         if item.id != group.items.first?.id {

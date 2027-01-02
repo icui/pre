@@ -36,6 +36,8 @@ struct UnifiedMatch: Identifiable {
                     let sameMenu = descriptor.category == category ||
                         (category == "Workspace" && ["Sidebar", "Git"].contains(descriptor.category))
                     let commandMenu = path.count == 1 || path == ["Edit", "Find"] || path == ["Plan", "Step Status"]
+                        // The rest of this menu is workspaces, whose names can match a command's.
+                        || (command == .newWorkspace && path == ["Workspace", "Workspaces"])
                     return commandMenu && sameMenu && descriptor.title == item.title
                 }
                 let id = registered.map { CommandInvocation($0.rawValue) }
