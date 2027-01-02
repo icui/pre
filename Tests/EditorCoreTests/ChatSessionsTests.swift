@@ -166,6 +166,32 @@ struct ChatSessionsTests {
         #expect(session.messages.contains { $0.role == .notice && $0.text == "Read: A.swift:3" })
     }
 
+    @Test func pickerFilesKeepTheLinkTheProjectWasOpenedThrough() throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let link = base.appending(path: "link")
+        try FileManager.default.createDirectory(at: base.appending(path: "real/Sources"), withIntermediateDirectories: true)
+        try Data().write(to: base.appending(path: "real/Sources/A.swift"))
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: base.appending(path: "real"))
+        let found = QuickOpenFile.collect([link], folders: true).sorted { $0.path < $1.path }
+        #expect(found.map(\.path) == ["Sources/", "Sources/A.swift"])
+        #expect(found.map { FileNode.relativePath(of: $0.url, from: link) } == ["Sources", "Sources/A.swift"])
+    }
+
+    @Test func attachingAgainReplacesTheEarlierCopyOnly() {
+        var session = ChatSession(id: "chat:1", title: "t", provider: .fixture)
+        let unsaved = ChatAttachment.file("a", path: "A.swift").from("unsaved edits")
+        session.pinContext(unsaved, source: "file:A")
+        session.pinContext(.selection("one", path: "A.swift", firstLine: 1, lastLine: 1))
+        session.pinContext(.selection("two", path: "A.swift", firstLine: 1, lastLine: 1))
+        #expect(session.pinnedContext.count == 3)
+        session.pinContext(ChatAttachment.file("a", path: "A.swift").from("saved"))
+        #expect(session.pinnedContext.map(\.attachment.origin) == ["saved", nil, nil])
+        #expect(session.pinnedContext.first?.source == "file:A")
+        #expect(ChatAttachment.file("b", path: "A.swift").replaces(unsaved))
+        #expect(!ChatAttachment.file("a", path: "B.swift").replaces(unsaved))
+    }
+
     /// A host's paths open only as the local copy of the same file, never as a path on this Mac.
     @Test func hostLinksMapIntoTheLocalFolder() throws {
         let root = URL(fileURLWithPath: "/Users/me/app"), folder = "/home/me/worktrees/app"

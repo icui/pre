@@ -383,9 +383,12 @@ private struct SidebarEntryRow: View {
                 }
             }
 
-            if entry.kind == .file, let url = entry.url {
+            if entry.kind != .popupLauncher, entry.kind != .tasksEditor, entry.id != SmartEntry.chatLauncherID, entry.id != SmartEntry.terminalLauncherID, entry.id != SmartEntry.homeID {
                 Divider()
-                IPadAddToContextButton(url: url)
+                IPadAddToContextButton(entry: entry)
+            }
+
+            if entry.kind == .file, let url = entry.url {
                 Divider()
                 if model.canMutateFileItem(url) {
                     Button(EditorCommand.renameFile.descriptor.title, systemImage: "pencil") {
@@ -477,30 +480,6 @@ private struct SidebarEntryRow: View {
         Button(ContextMenuLabels.sidebarPinTitle(isPersistent: entry.isPersistent),
                systemImage: ContextMenuLabels.sidebarPinSymbol(isPersistent: entry.isPersistent)) {
             model.togglePin(entry)
-        }
-    }
-}
-
-/// Add to Context: pins the file's text to the chat in view. With several in view, or none, it asks which.
-private struct IPadAddToContextButton: View {
-    @EnvironmentObject private var model: IPadModel
-    let url: URL
-
-    var body: some View {
-        let shown = model.chats.active.filter { model.area.shownEntries.contains($0.id) }
-        let choices = shown.isEmpty ? model.chats.active : shown
-        if shown.count == 1, let chat = shown.first {
-            Button("Add to Context", systemImage: "paperclip") { model.addToContext(url, of: chat.id) }
-        } else if choices.isEmpty {
-            Button("Add to Context", systemImage: "paperclip") { model.newChat(with: url) }
-        } else {
-            Menu("Add to Context", systemImage: "paperclip") {
-                ForEach(choices, id: \.id) { chat in
-                    Button(chat.title) { model.addToContext(url, of: chat.id) }
-                }
-                Divider()
-                Button("New Chat") { model.newChat(with: url) }
-            }
         }
     }
 }

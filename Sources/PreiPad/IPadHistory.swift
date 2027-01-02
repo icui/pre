@@ -94,46 +94,6 @@ extension IPadModel {
         }
     }
 
-    /// Bounded chat attachment for a past chat or closed terminal row in History.
-    func historyChatContext(for entry: SmartEntry) -> ChatAttachment? {
-        if entry.kind == .chat, let chat = chats.session(entry.id) {
-            var lines = ["Chat: \(chat.title) (\(chat.provider.displayName))"]
-            for message in chat.messages.suffix(20) {
-                let body = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !body.isEmpty else { continue }
-                let role: String
-                switch message.role {
-                case .user: role = "User"
-                case .assistant: role = "Assistant"
-                case .notice: role = "Notice"
-                case .activity, .approval: continue
-                }
-                lines.append("\(role): \(body)")
-            }
-            return ChatAttachment(kind: .pane, title: "Chat · \(chat.title)",
-                                  text: ChatAttachment.bounded(lines.joined(separator: "\n\n")))
-        }
-        if let history = terminalHistory.first(where: { $0.id == entry.id }) {
-            let folder = history.directory.lastPathComponent
-            let title = "Terminal · \(history.title) · \(folder) · \(history.closed.formatted(date: .abbreviated, time: .standard))"
-            let text = String(history.output.trimmingCharacters(in: .newlines).suffix(ChatAttachment.textLimit))
-            return ChatAttachment(kind: .terminal, title: title, text: text)
-        }
-        return nil
-    }
-
-    func addHistoryToContext(_ entry: SmartEntry, of chatID: String) {
-        guard let attachment = historyChatContext(for: entry) else { return }
-        pin(attachment, to: chatID)
-        if let chat = chats.session(chatID), !area.shownEntries.contains(chatID) { open(chat.entry) }
-    }
-
-    func newChat(withHistory entry: SmartEntry) {
-        guard let attachment = historyChatContext(for: entry) else { return }
-        let chat = addChat()
-        pin(attachment, to: chat.id)
-        open(chat.entry)
-    }
 }
 
 struct IPadHistoryView: View {
@@ -167,23 +127,23 @@ struct IPadHistoryView: View {
         let choices = shown.isEmpty ? model.chats.active : shown
         if shown.count == 1, let chat = shown.first {
             return .button("Add to Context", systemImage: "paperclip") {
-                model.addHistoryToContext(entry, of: chat.id)
+                model.addToContext(entry, of: chat.id)
             }
         }
         if choices.isEmpty {
             return .button("Add to Context", systemImage: "paperclip") {
-                model.newChat(withHistory: entry)
+                model.addToContext(entry, of: nil)
             }
         }
         return .submenu("Add to Context", systemImage: "paperclip") {
             choices.map { chat in
                 ContextMenuItem.button(chat.title) {
-                    model.addHistoryToContext(entry, of: chat.id)
+                    model.addToContext(entry, of: chat.id)
                 }
             } + [
                 ContextMenuItem.divider,
                 ContextMenuItem.button("New Chat", systemImage: "bubble.left") {
-                    model.newChat(withHistory: entry)
+                    model.addToContext(entry, of: nil)
                 }
             ]
         }

@@ -11,8 +11,8 @@
   "order" : 320,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "deferred",
   "title" : "Evaluate remaining iPad SSH and embedded Git differences",
-  "updatedAt" : "2027-01-02T03:30:10.556Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2027-01-02T03:55:29.702Z",
+  "updatedBy" : "human"
 }

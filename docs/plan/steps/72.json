@@ -11,8 +11,8 @@
   "order" : 200,
   "priority" : "normal",
   "schemaVersion" : 1,
-  "status" : "todo",
+  "status" : "done",
   "title" : "Attach workspace context to iPad chats",
-  "updatedAt" : "2027-01-02T03:30:09.954Z",
-  "updatedBy" : "agent:codex"
+  "updatedAt" : "2027-01-02T04:25:09.294Z",
+  "updatedBy" : "human"
 }
