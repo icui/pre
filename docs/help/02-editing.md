@@ -16,7 +16,7 @@ Choose **File → New File** in a file popup to start a blank document in the sa
 | Toggle line comment | `⌘/` |
 | Indent / Outdent selection | `⌘]` / `⌘[` |
 | Toggle word wrap | `⌃⌘W` |
-| Toggle file or explorer preview | `⇧⌘P` |
+| Toggle file preview | `⇧⌘P` |
 | Jump to line (and column) | `⌘L` then `:42` or `:42:5` |
 | Previous / Next cursor position | `⌃⌘←` / `⌃⌘→` (**Go** menu) |
 | Find / Find and replace in file | `⌘F` / `⌥⌘F` |

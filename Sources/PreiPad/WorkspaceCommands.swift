@@ -117,12 +117,9 @@ struct CommandPalette: View {
         let hasUnread = entries.contains(where: \.isUnread)
         var seen = Set(entries.map(\.id))
         if !query.isEmpty {
-            for listing in model.listings.values {
-                guard case .loaded(let items) = listing else { continue }
-                for item in items {
-                    let entry = model.entry(for: item.node.url, isDirectory: item.node.isDirectory)
-                    if seen.insert(entry.id).inserted { entries.append(entry) }
-                }
+            for node in model.explorers.values.flatMap({ $0.outline.children.values.joined() }) {
+                let entry = model.entry(for: node.url, isDirectory: node.isDirectory)
+                if seen.insert(entry.id).inserted { entries.append(entry) }
             }
         }
         let commands = IPadModel.menuCommands.filter {
@@ -252,7 +249,7 @@ struct CommandPalette: View {
             // Bringing up the on-screen keyboard makes the opening animation hitch, so it follows. With a
             // hardware keyboard the field takes keys at once.
             if GCKeyboard.coalesced != nil { focused = true }
-            if let root = model.workspace?.root { model.loadFolder(root) }
+            if let root = model.workspace?.root { _ = model.explorer(for: root) }
         }
         .task {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }

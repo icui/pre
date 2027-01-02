@@ -34,7 +34,6 @@ struct MainArea: View {
                 FilePreviewHostView(
                     url: url,
                     buffer: model.existingBuffer(for: entry),
-                    presentation: .pane,
                     window: model,
                     deferNativeView: deferNativeEditor,
                     entryID: entry.id
@@ -64,7 +63,6 @@ struct MainArea: View {
             FilePreviewHostView(
                 url: url,
                 buffer: nil,
-                presentation: .pane,
                 window: model,
                 deferNativeView: deferNativeEditor,
                 entryID: entry.id
@@ -76,7 +74,6 @@ struct MainArea: View {
                     FilePreviewHostView(
                         url: url,
                         buffer: nil,
-                        presentation: .pane,
                         window: model,
                         deferNativeView: deferNativeEditor,
                         entryID: entry.id

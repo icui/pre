@@ -73,7 +73,7 @@ let package = Package(
         .executableTarget(name: "PreServerCLI", dependencies: ["PreCore", "PreServer"], path: "Sources/PreServerCLI"),
         .testTarget(
             name: "EditorCoreTests",
-            dependencies: ["EditorCore", "PreAgents", "PreExecution", "PreFiles", "PreHostUI", "PreServer", "PreSSH"],
+            dependencies: ["EditorCore", "PreAgents", "PreExecution", "PreFiles", "PreHostUI", "PreServer", "PreSSH", "PreWorkspaceUI"],
             resources: [.copy("Fixtures")]
         )
     ]

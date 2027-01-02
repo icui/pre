@@ -12,6 +12,17 @@ On Mac and iPad, the sidebar is translucent in a window and a solid color in ful
 
 ## Open folders and files
 
+### Browse a folder
+
+A folder's explorer has two views. Choose one from the view menu in its header:
+
+- **Tree** expands folders in place.
+- **Columns** shows each folder you select in the next column.
+
+On Mac, double-click a file to open it, or select it and press Space to preview it in a popup. On iPad, tap it.
+
+Drag a file or folder from either view onto a pane to open it there, or onto a pane's edge to split it. From a popup, the popup hides while you drag so you can reach the panes. On iPad, touch and hold the row, then drag.
+
 On iPad, touch and hold anywhere on a file or folder row in Explorer. The row shades in place as its menu opens. Slide to scroll before the menu opens to cancel.
 
 | Goal | How |
@@ -166,7 +177,7 @@ A `.diff` or `.patch` file previews as a diff, in the same Split or Unified layo
 
 An italic pane title marks a provisional entry. Switching files clears the previous selection. Edit the new file or double-tap its title to keep it. Tap **Save** in an edited file’s header to write it to disk.
 
-Each pane's header has **‹ ›** once the pane has history to go back or forward to (touch and hold for the list; with a trackpad, swipe right or left with two fingers inside the pane), **−** to minimize it, and **×** to close it. A folder's header adds **New File** and **New Folder**; a task's adds **Run**, **Stop** or **Rerun**, **Show Problems**, and **Edit tasks.json**. Touch and hold the header and choose **Customize Header…** to show, hide or reorder its controls. In a narrow pane, tap **⋯** for the header actions. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). With a mouse or trackpad, hover over the gap between panes to see the resize arrows. Drag the gap to resize the panes, or double-tap it to make them even. An empty pane shows a top bar to restore the last closed or minimized entry and adjust the split layout, plus shortcut tiles and an **Active** list of live chats, tasks, terminals and unsaved files not currently open in another pane (hidden when empty).
+Each pane's header has **‹ ›** once the pane has history to go back or forward to (touch and hold for the list; with a trackpad, swipe right or left with two fingers inside the pane), **−** to minimize it, and **×** to close it. A folder's header adds the view menu, **New File** and **New Folder**; a task's adds **Run**, **Stop** or **Rerun**, **Show Problems**, and **Edit tasks.json**. Touch and hold the header and choose **Customize Header…** to show, hide or reorder its controls. In a narrow pane, tap **⋯** for the header actions. Tap a pane to focus it; with a hardware keyboard, the Mac shortcuts work (**⌘D** Split Right, **⇧⌘D** Split Below, **⌘W** Close Pane, **⌘Return** Expand Popup, **⌘S** Save). With a mouse or trackpad, hover over the gap between panes to see the resize arrows. Drag the gap to resize the panes, or double-tap it to make them even. An empty pane shows a top bar to restore the last closed or minimized entry and adjust the split layout, plus shortcut tiles and an **Active** list of live chats, tasks, terminals and unsaved files not currently open in another pane (hidden when empty).
 
 To show, hide or reorder the empty pane's tiles and set how many columns they use, tap its **⋯** (or touch and hold the pane) and pick **Customize Empty Pane…**. Drag a row by its handle to move it. The choices are the same as on the Mac except Worktrees and Home, and are saved on this iPad. **Plan** opens the plan in a pane, and **History** opens **History** (past chats and closed terminals). To add a folder as a tile, touch and hold it in the sidebar, an explorer or its pane header and choose **Pin to Empty Pane**. Pinned folders are saved with the project, so the Mac shows them too. Touch and hold the tile to unpin it.
 
@@ -181,7 +192,7 @@ Pre won't overwrite something it didn't read:
 - A file you can't write opens as **Read Only**.
 - If Pre can no longer reach a Files folder (access was removed or the folder moved), the project stays in the list. Choose **Choose Folder Again…** to reconnect it.
 
-Use **New File** or **New Folder** in a folder's header (or touch and hold empty space in the folder) to add a file or folder. To start a Git repository, touch and hold empty space in the project folder and choose **Initialize Git Repository**. Touch and hold (or secondary-click) sidebar entries, pane and popup headers, empty panes, explorer rows, and Find in Files results for the same context menus as the Mac—including **Open as Popup**, **Open in Pane**, **Open in Split**, **Open in Background**, **Peek Changes**, **View File History**, **Preview as Popup**, **Enclosing Folders**, **Copy Path** / **Copy Relative Path**, **Open Folder**, **Open .pre Folder**, **Rename…**, **Duplicate**, **Move to Trash**, and pane controls—omitting only Mac-only items such as Reveal in Finder. Save edits before moving an item to Trash. If the provider doesn’t support Trash, Pre won’t delete the item permanently.
+Use **New File** or **New Folder** in a folder's header (or touch and hold empty space in the folder) to add a file or folder. In **Columns**, the header buttons add it to the last column's folder. To start a Git repository, touch and hold empty space in the project folder and choose **Initialize Git Repository**. Touch and hold (or secondary-click) sidebar entries, pane and popup headers, empty panes, explorer rows, and Find in Files results for the same context menus as the Mac—including **Open as Popup**, **Open in Pane**, **Open in Split**, **Open in Background**, **Peek Changes**, **View File History**, **Preview as Popup**, **Enclosing Folders**, **Copy Path** / **Copy Relative Path**, **Open Folder**, **Open .pre Folder**, **Rename…**, **Duplicate**, **Move to Trash**, and pane controls—omitting only Mac-only items such as Reveal in Finder. Save edits before moving an item to Trash. If the provider doesn’t support Trash, Pre won’t delete the item permanently.
 
 Switch back to Pre or pull down in a folder to refresh open files and expanded folders. Saved files reload automatically. If you edited a file that changed elsewhere, keep your draft, replace the disk copy or reload it.
 

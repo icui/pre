@@ -4,14 +4,6 @@ import EditorCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Where a file preview is being displayed.
-enum FilePreviewPresentation: Equatable {
-    /// Full file pane or floating popup card.
-    case pane
-    /// Compact inspector or trailing column inside `FileExplorer`.
-    case explorer
-}
-
 /// Snapshot of what a renderer should display.
 struct FilePreviewSource: Equatable {
     let url: URL
@@ -29,7 +21,6 @@ struct FilePreviewSource: Equatable {
 /// Host context passed to every `FilePreviewRenderer`.
 @MainActor
 struct FilePreviewContext {
-    let presentation: FilePreviewPresentation
     let window: WorkspaceWindowModel
     /// True while a Core Animation popup/pane opener owns the card, so heavy AppKit/WebKit/QL views defer mounting.
     let deferNativeView: Bool
@@ -45,7 +36,7 @@ protocol FilePreviewRenderer: Sendable {
     var displayName: String { get }
     /// Higher priority wins when multiple renderers match the same file.
     var priority: Int { get }
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool
+    func canPreview(url: URL, contentType: UTType?) -> Bool
     @MainActor func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView
     /// The zoom a pane opens at, or nil when the renderer can't zoom (View › Zoom In/Out stay disabled).
     var defaultZoom: PreviewZoom? { get }
@@ -116,9 +107,9 @@ final class FilePreviewRegistry {
         }
     }
 
-    func renderer(for url: URL, contentType: UTType? = nil, presentation: FilePreviewPresentation) -> any FilePreviewRenderer {
+    func renderer(for url: URL, contentType: UTType? = nil) -> any FilePreviewRenderer {
         let resolved = contentType ?? FilePreviewCatalog.contentType(for: url)
-        return renderers.first { $0.canPreview(url: url, contentType: resolved, presentation: presentation) } ?? fallback
+        return renderers.first { $0.canPreview(url: url, contentType: resolved) } ?? fallback
     }
 
     private static func makeDefault() -> FilePreviewRegistry {
@@ -129,7 +120,6 @@ final class FilePreviewRegistry {
             CSVPreviewRenderer(),
             PDFPreviewRenderer(),
             ImagePreviewRenderer(),
-            ExplorerCodePreviewRenderer(),
             QuickLookPreviewRenderer()
         ])
     }
@@ -235,11 +225,10 @@ final class FilePreviewObserver: ObservableObject {
     }
 }
 
-/// Top-level preview view used by both `MainArea` (file panes/popups) and `FileExplorer`.
+/// Top-level preview view `MainArea` uses for file panes and popups.
 struct FilePreviewHostView: View {
     let url: URL
     let buffer: FileBuffer?
-    let presentation: FilePreviewPresentation
     @ObservedObject var window: WorkspaceWindowModel
     var deferNativeView: Bool = false
     var entryID: SmartEntry.ID? = nil
@@ -251,8 +240,7 @@ struct FilePreviewHostView: View {
         let contentType = FilePreviewCatalog.contentType(for: canonical)
         let renderer = FilePreviewRegistry.shared.renderer(
             for: canonical,
-            contentType: contentType,
-            presentation: presentation
+            contentType: contentType
         )
         let liveText = observer.liveText ?? (buffer?.failure == nil ? buffer?.storage.string : nil)
         let source = FilePreviewSource(
@@ -263,7 +251,6 @@ struct FilePreviewHostView: View {
             baseURL: canonical.deletingLastPathComponent()
         )
         let context = FilePreviewContext(
-            presentation: presentation,
             window: window,
             deferNativeView: deferNativeView,
             entryID: entryID

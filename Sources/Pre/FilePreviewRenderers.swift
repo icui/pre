@@ -61,7 +61,7 @@ struct MarkdownPreviewRenderer: FilePreviewRenderer {
     let displayName = "Markdown"
     let priority = 100
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "markdown"
     }
 
@@ -197,7 +197,7 @@ private struct MarkdownPreviewView: View {
             findController: findController,
             findState: findController.findState
         )
-        if context.presentation == .pane, let entryID = context.entryID {
+        if let entryID = context.entryID {
             content.registerPaneFind(findController, entryID: entryID, in: context.window)
         } else {
             content
@@ -213,10 +213,9 @@ private struct MarkdownPreviewContent: View {
     @ObservedObject var findController: SegmentedFindController
     @ObservedObject var findState: EditorFindState
 
-    /// Text scale: the pane's zoom; the explorer column always shows 100%.
+    /// Text scale: the pane's zoom.
     private var scale: Double {
-        context.presentation == .pane
-            ? zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil) : 1
+        zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil)
     }
 
     /// A text style's system size times the zoom, so zoomed text reflows instead of scaling as a picture.
@@ -226,9 +225,9 @@ private struct MarkdownPreviewContent: View {
 
     var body: some View {
         let _ = findController.highlightRevision
-        let padding: CGFloat = context.presentation == .explorer ? 12 : 20
+        let padding: CGFloat = 20
         VStack(spacing: 0) {
-            if context.presentation == .pane, findState.isPresented {
+            if findState.isPresented {
                 EditorFindBar(buffer: findController, state: findState, title: "Find in Preview")
                 Divider()
             }
@@ -248,7 +247,7 @@ private struct MarkdownPreviewContent: View {
                         .font(font(.body))
                         .popupSafeTextSelection()
                         .padding(padding)
-                        .frame(maxWidth: context.presentation == .pane ? 820 * scale : .infinity, alignment: .leading)
+                        .frame(maxWidth: 820 * scale, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -539,7 +538,7 @@ struct SVGPreviewRenderer: FilePreviewRenderer {
     let displayName = "SVG"
     let priority = 100
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "svg"
     }
 
@@ -563,8 +562,7 @@ private struct SVGPreviewView: View {
     @StateObject private var state = StateModel()
 
     private var zoom: Double {
-        context.presentation == .pane
-            ? zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil) : 1
+        zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil)
     }
 
     var body: some View {
@@ -589,21 +587,19 @@ private struct SVGPreviewView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if context.presentation == .pane {
-                PreviewStatusBar {
-                    Text("SVG")
-                    Spacer()
-                    Button {
-                        state.showCheckerboard.toggle()
-                    } label: {
-                        Image(systemName: state.showCheckerboard ? "checkerboard.rectangle" : "square")
-                    }
-                    .buttonStyle(FlatToolbarButtonStyle(isSelected: state.showCheckerboard))
-                    .help("Toggle Transparency Grid")
-                    .accessibilityLabel("Toggle Transparency Grid")
-
-                    PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
+            PreviewStatusBar {
+                Text("SVG")
+                Spacer()
+                Button {
+                    state.showCheckerboard.toggle()
+                } label: {
+                    Image(systemName: state.showCheckerboard ? "checkerboard.rectangle" : "square")
                 }
+                .buttonStyle(FlatToolbarButtonStyle(isSelected: state.showCheckerboard))
+                .help("Toggle Transparency Grid")
+                .accessibilityLabel("Toggle Transparency Grid")
+
+                PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
             }
         }
     }
@@ -617,7 +613,7 @@ struct HTMLPreviewRenderer: FilePreviewRenderer {
     let displayName = "HTML"
     let priority = 95
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "html"
     }
 
@@ -651,33 +647,30 @@ private struct HTMLPreviewView: View {
                     baseURL: source.baseURL,
                     revision: source.revision &+ state.reloadToken,
                     zoom: 1.0,
-                    pageZoom: context.presentation == .pane
-                        ? zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil) : 1,
+                    pageZoom: zooms.zoom(for: source.url, default: .actualSize).effectiveScale(fitScale: nil),
                     isTransparent: false
                 )
             }
-            if context.presentation == .pane {
-                PreviewStatusBar {
-                    Text("HTML")
-                    if source.isRemote, source.baseURL != nil { LocalPageFilesNote() }
-                    Spacer()
-                    Button {
-                        state.reloadToken += 1
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .buttonStyle(FlatToolbarButtonStyle())
-                    .help("Reload Preview")
-                    .accessibilityLabel("Reload Preview")
+            PreviewStatusBar {
+                Text("HTML")
+                if source.isRemote, source.baseURL != nil { LocalPageFilesNote() }
+                Spacer()
+                Button {
+                    state.reloadToken += 1
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(FlatToolbarButtonStyle())
+                .help("Reload Preview")
+                .accessibilityLabel("Reload Preview")
 
-                    PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
+                PreviewZoomControls(store: zooms, url: source.url, initial: .actualSize)
 
-                    if !source.isRemote {
-                        Button("Open in Browser") {
-                            NSWorkspace.shared.open(source.url)
-                        }
-                        .buttonStyle(.link)
+                if !source.isRemote {
+                    Button("Open in Browser") {
+                        NSWorkspace.shared.open(source.url)
                     }
+                    .buttonStyle(.link)
                 }
             }
         }
@@ -741,7 +734,7 @@ struct CSVPreviewRenderer: FilePreviewRenderer {
     let displayName = "CSV / TSV"
     let priority = 90
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "csv"
     }
 
@@ -759,17 +752,16 @@ private struct CSVPreviewView: View {
         @Published var table = CSVTableParser.Table(headers: [], rows: [], truncated: false)
         var lastKey: String = ""
 
-        init(source: FilePreviewSource, presentation: FilePreviewPresentation) {
-            load(source, presentation: presentation)
+        init(source: FilePreviewSource) {
+            load(source)
         }
 
-        func load(_ source: FilePreviewSource, presentation: FilePreviewPresentation) {
+        func load(_ source: FilePreviewSource) {
             let text = source.liveText ?? loadDiskText(source.url, maxBytes: 512_000) ?? ""
             let key = "\(source.url.path)|\(source.revision)|\(text.hashValue)"
             guard lastKey != key else { return }
             lastKey = key
-            let limit = presentation == .explorer ? 100 : 500
-            table = CSVTableParser.parse(text, for: source.url, maxRows: limit)
+            table = CSVTableParser.parse(text, for: source.url, maxRows: 500)
         }
     }
 
@@ -778,7 +770,7 @@ private struct CSVPreviewView: View {
     init(source: FilePreviewSource, context: FilePreviewContext) {
         self.source = source
         self.context = context
-        _state = StateObject(wrappedValue: StateModel(source: source, presentation: context.presentation))
+        _state = StateObject(wrappedValue: StateModel(source: source))
     }
 
     var body: some View {
@@ -791,14 +783,12 @@ private struct CSVPreviewView: View {
                 CSVTableGrid(table: state.table)
             }
 
-            if context.presentation == .pane {
-                PreviewStatusBar {
-                    CSVTableSummary(table: state.table, url: source.url)
-                    Spacer()
-                }
+            PreviewStatusBar {
+                CSVTableSummary(table: state.table, url: source.url)
+                Spacer()
             }
         }
-        .onChange(of: source) { _, newSource in state.load(newSource, presentation: context.presentation) }
+        .onChange(of: source) { _, newSource in state.load(newSource) }
     }
 }
 
@@ -809,7 +799,7 @@ struct PDFPreviewRenderer: FilePreviewRenderer {
     let displayName = "PDF"
     let priority = 100
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "pdf"
     }
 
@@ -843,7 +833,7 @@ private struct PDFPreviewView: View {
             findController: findController,
             findState: findController.findState
         )
-        if context.presentation == .pane, let entryID = context.entryID {
+        if let entryID = context.entryID {
             content.registerPaneFind(findController, entryID: entryID, in: context.window)
         } else {
             content
@@ -861,7 +851,7 @@ private struct PDFPreviewContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if context.presentation == .pane, findState.isPresented {
+            if findState.isPresented {
                 EditorFindBar(buffer: findController, state: findState, title: "Find in PDF")
                 Divider()
             }
@@ -871,15 +861,13 @@ private struct PDFPreviewContent: View {
                 PDFKitRepresentable(
                     url: source.url,
                     revision: source.revision,
-                    compact: context.presentation == .explorer,
-                    zoom: context.presentation == .pane ? zooms.zoom(for: source.url, default: .fit) : .fit,
-                    findController: context.presentation == .pane ? findController : nil,
+                    zoom: zooms.zoom(for: source.url, default: .fit),
+                    findController: findController,
                     onPageInfo: { current, total in
                         if state.currentPage != current { state.currentPage = current }
                         if state.pageCount != total { state.pageCount = total }
                     },
                     onScaleChanged: { view in
-                        guard context.presentation == .pane else { return }
                         if view.autoScales {
                             zooms.setFitScale(view.scaleFactor, for: source.url)
                         } else {
@@ -889,26 +877,24 @@ private struct PDFPreviewContent: View {
                     }
                 )
             }
-            if context.presentation == .pane {
-                PreviewStatusBar {
-                    if state.pageCount > 0 {
-                        Text("Page \(state.currentPage) of \(state.pageCount)")
-                            .monospacedDigit()
-                    } else {
-                        Text("PDF")
+            PreviewStatusBar {
+                if state.pageCount > 0 {
+                    Text("Page \(state.currentPage) of \(state.pageCount)")
+                        .monospacedDigit()
+                } else {
+                    Text("PDF")
+                }
+                if let bytes = fileByteSize(source.url) {
+                    Text("·")
+                    Text(formatByteSize(bytes))
+                }
+                Spacer()
+                PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
+                if !source.isRemote {
+                    Button("Open in Default App") {
+                        NSWorkspace.shared.open(source.url)
                     }
-                    if let bytes = fileByteSize(source.url) {
-                        Text("·")
-                        Text(formatByteSize(bytes))
-                    }
-                    Spacer()
-                    PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
-                    if !source.isRemote {
-                        Button("Open in Default App") {
-                            NSWorkspace.shared.open(source.url)
-                        }
-                        .buttonStyle(.link)
-                    }
+                    .buttonStyle(.link)
                 }
             }
         }
@@ -921,7 +907,6 @@ private struct PDFPreviewContent: View {
 private struct PDFKitRepresentable: NSViewRepresentable {
     let url: URL
     let revision: Int
-    let compact: Bool
     let zoom: PreviewZoom
     var findController: PDFFindController? = nil
     let onPageInfo: (Int, Int) -> Void
@@ -934,7 +919,7 @@ private struct PDFKitRepresentable: NSViewRepresentable {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
-        view.displaysPageBreaks = !compact
+        view.displaysPageBreaks = true
         view.backgroundColor = .clear
         context.coordinator.observe(view)
         findController?.attach(pdfView: view)
@@ -1030,7 +1015,7 @@ struct ImagePreviewRenderer: FilePreviewRenderer {
     let displayName = "Image"
     let priority = 80
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         FilePreviewCatalog.builtIn.descriptor(for: url, contentType: contentType)?.id == "image"
     }
 
@@ -1119,11 +1104,10 @@ private struct ImagePreviewView: View {
     }
 
     private var zoom: PreviewZoom {
-        context.presentation == .pane ? zooms.zoom(for: source.url, default: .fit) : .fit
+        zooms.zoom(for: source.url, default: .fit)
     }
 
     private func reportFitScale() {
-        guard context.presentation == .pane else { return }
         zooms.setFitScale(state.fitScale, for: source.url)
     }
 
@@ -1151,7 +1135,7 @@ private struct ImagePreviewView: View {
                         Image(nsImage: image)
                             .resizable()
                             .scaledToFit()
-                            .padding(context.presentation == .explorer ? 10 : 20)
+                            .padding(20)
                     }
                 } else if state.failed {
                     ContentUnavailableView("Can't Load Image", systemImage: "photo")
@@ -1165,38 +1149,36 @@ private struct ImagePreviewView: View {
                 reportFitScale()
             }
 
-            if context.presentation == .pane {
-                PreviewStatusBar {
-                    if let px = state.pixelSize {
-                        Text("\(Int(px.width)) × \(Int(px.height))")
-                            .monospacedDigit()
-                    }
-                    let ext = source.url.pathExtension.uppercased()
-                    if !ext.isEmpty {
-                        Text("·")
-                        Text(ext)
-                    }
-                    if let bytes = state.byteSize {
-                        Text("·")
-                        Text(formatByteSize(bytes))
-                    }
-                    Spacer()
-                    Button {
-                        state.showCheckerboard.toggle()
-                    } label: {
-                        Image(systemName: state.showCheckerboard ? "checkerboard.rectangle" : "square")
-                    }
-                    .buttonStyle(FlatToolbarButtonStyle(isSelected: state.showCheckerboard))
-                    .help("Toggle Transparency Grid")
-                    .accessibilityLabel("Toggle Transparency Grid")
+            PreviewStatusBar {
+                if let px = state.pixelSize {
+                    Text("\(Int(px.width)) × \(Int(px.height))")
+                        .monospacedDigit()
+                }
+                let ext = source.url.pathExtension.uppercased()
+                if !ext.isEmpty {
+                    Text("·")
+                    Text(ext)
+                }
+                if let bytes = state.byteSize {
+                    Text("·")
+                    Text(formatByteSize(bytes))
+                }
+                Spacer()
+                Button {
+                    state.showCheckerboard.toggle()
+                } label: {
+                    Image(systemName: state.showCheckerboard ? "checkerboard.rectangle" : "square")
+                }
+                .buttonStyle(FlatToolbarButtonStyle(isSelected: state.showCheckerboard))
+                .help("Toggle Transparency Grid")
+                .accessibilityLabel("Toggle Transparency Grid")
 
-                    PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
-                    if !source.isRemote {
-                        Button("Open in Default App") {
-                            NSWorkspace.shared.open(source.url)
-                        }
-                        .buttonStyle(.link)
+                PreviewZoomControls(store: zooms, url: source.url, initial: .fit)
+                if !source.isRemote {
+                    Button("Open in Default App") {
+                        NSWorkspace.shared.open(source.url)
                     }
+                    .buttonStyle(.link)
                 }
             }
         }
@@ -1246,108 +1228,14 @@ private struct ImagePreviewView: View {
     }
 }
 
-// MARK: - 7. Explorer Text / Code Snippet Renderer
-
-struct ExplorerCodePreviewRenderer: FilePreviewRenderer {
-    let id = "pre.explorer-text"
-    let displayName = "Text"
-    let priority = 20
-
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
-        guard presentation == .explorer else { return false }
-        // Only handle ordinary text/source files in File Explorer; binary/external formats go to Quick Look.
-        if FilePreviewCatalog.builtIn.isBinaryPreviewFile(url, contentType: contentType) {
-            return false
-        }
-        if let contentType, contentType.conforms(to: .text) || contentType.conforms(to: .sourceCode)
-            || contentType.conforms(to: .json) || contentType.conforms(to: .xml) || contentType.conforms(to: .yaml) {
-            return true
-        }
-        // Check a tiny prefix for UTF-8 text without NUL bytes.
-        guard let handle = try? FileHandle(forReadingFrom: url),
-              let sample = try? handle.read(upToCount: 512) else { return false }
-        try? handle.close()
-        if sample.isEmpty { return true }
-        return !sample.contains(0) && String(data: sample, encoding: .utf8) != nil
-    }
-
-    @MainActor
-    func makeView(source: FilePreviewSource, context: FilePreviewContext) -> AnyView {
-        AnyView(ExplorerCodePreviewView(source: source))
-    }
-}
-
-private struct ExplorerCodePreviewView: View {
-    let source: FilePreviewSource
-
-    private final class StateModel: ObservableObject {
-        @Published var text: String = ""
-        @Published var truncated = false
-        var loadedKey: String = ""
-        var loadTask: Task<Void, Never>?
-
-        deinit { loadTask?.cancel() }
-    }
-
-    @StateObject private var state = StateModel()
-
-    var body: some View {
-        ScrollView([.horizontal, .vertical]) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: state.text)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.primary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if state.truncated {
-                    Text("Preview truncated — open file to view all.")
-                        .font(.caption2)
-                        .foregroundStyle(.paneSecondary)
-                }
-            }
-            .padding(10)
-        }
-        .onAppear { load() }
-        .onChange(of: source) { _, _ in load() }
-    }
-
-    private func load() {
-        let key = "\(source.url.path)|\(source.revision)"
-        guard state.loadedKey != key else { return }
-        state.loadedKey = key
-        state.loadTask?.cancel()
-        if let live = source.liveText {
-            let maxChars = 16_000
-            if live.count > maxChars {
-                state.text = String(live.prefix(maxChars))
-                state.truncated = true
-            } else {
-                state.text = live
-                state.truncated = false
-            }
-            return
-        }
-        let url = source.url
-        state.loadTask = Task.detached(priority: .userInitiated) {
-            let maxBytes = 32_768
-            let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-            let loaded = loadDiskText(url, maxBytes: maxBytes) ?? ""
-            await MainActor.run {
-                guard !Task.isCancelled else { return }
-                state.text = loaded
-                state.truncated = fileSize > maxBytes
-            }
-        }
-    }
-}
-
-// MARK: - 8. System Quick Look Universal Fallback (Third-Party & External Formats)
+// MARK: - 7. System Quick Look Universal Fallback (Third-Party & External Formats)
 
 struct QuickLookPreviewRenderer: FilePreviewRenderer {
     let id = "pre.quicklook"
     let displayName = "Quick Look"
     let priority = 0
 
-    func canPreview(url: URL, contentType: UTType?, presentation: FilePreviewPresentation) -> Bool {
+    func canPreview(url: URL, contentType: UTType?) -> Bool {
         true
     }
 
@@ -1369,23 +1257,21 @@ private struct QuickLookPreviewHostView: View {
                 QLPreviewViewRepresentable(
                     url: source.url,
                     revision: source.revision,
-                    style: context.presentation == .explorer ? .compact : .normal
+                    style: .normal
                 )
             }
-            if context.presentation == .pane {
-                PreviewStatusBar {
-                    Text(source.contentType?.localizedDescription ?? "Quick Look")
-                    if let bytes = fileByteSize(source.url) {
-                        Text("·")
-                        Text(formatByteSize(bytes))
+            PreviewStatusBar {
+                Text(source.contentType?.localizedDescription ?? "Quick Look")
+                if let bytes = fileByteSize(source.url) {
+                    Text("·")
+                    Text(formatByteSize(bytes))
+                }
+                Spacer()
+                if !source.isRemote {
+                    Button("Open in Default App") {
+                        NSWorkspace.shared.open(source.url)
                     }
-                    Spacer()
-                    if !source.isRemote {
-                        Button("Open in Default App") {
-                            NSWorkspace.shared.open(source.url)
-                        }
-                        .buttonStyle(.link)
-                    }
+                    .buttonStyle(.link)
                 }
             }
         }

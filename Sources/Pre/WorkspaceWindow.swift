@@ -1003,10 +1003,9 @@ final class WorkspaceWindowModel: ObservableObject {
         return untitledBuffers[entry.id]
     }
 
-    /// True when the active file pane supports toggling Preview or the active folder pane can toggle its explorer preview.
+    /// True when the active file pane supports toggling Preview.
     var canTogglePreview: Bool {
         guard let entry = area.activeEntry.flatMap(entry(id:)) else { return false }
-        if entry.kind.showsExplorer, entry.url != nil { return true }
         guard entry.kind == .file, let url = entry.url else { return false }
         if FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) { return false }
         return FilePreviewCatalog.builtIn.canPreviewTextFile(url) || fileModes[entry.id] == .preview
@@ -1017,24 +1016,20 @@ final class WorkspaceWindowModel: ObservableObject {
         guard let entry = area.activeEntry.flatMap(entry(id:)) else { return nil }
         if let shown = hostFile(shownBy: entry), shown.mode != .hostChanges,
            let copy = hostChanges.readCopy(of: shown.file) {
-            return FilePreviewRegistry.shared.renderer(for: copy, presentation: .pane).defaultZoom.map { (copy, $0) }
+            return FilePreviewRegistry.shared.renderer(for: copy).defaultZoom.map { (copy, $0) }
         }
         guard entry.kind == .file, let url = entry.url else { return nil }
         let canonical = FileNode.canonical(url)
         let mode = fileModes[entry.id] ?? .file
         guard mode == .preview || mode == .hostPreview || (mode == .file && FilePreviewCatalog.builtIn.isBinaryPreviewFile(canonical)),
-              let initial = FilePreviewRegistry.shared.renderer(for: canonical, presentation: .pane).defaultZoom
+              let initial = FilePreviewRegistry.shared.renderer(for: canonical).defaultZoom
         else { return nil }
         return (canonical, initial)
     }
 
-    /// Toggles Preview mode on the active previewable file pane or toggles the preview inspector in the active File Explorer.
+    /// Toggles Preview mode on the active previewable file pane.
     func togglePreview() {
         guard let entry = area.activeEntry.flatMap(entry(id:)) else { return }
-        if entry.kind.showsExplorer, let url = entry.url {
-            explorer(for: url).showsPreview.toggle()
-            return
-        }
         guard entry.kind == .file, let url = entry.url,
               !FilePreviewCatalog.builtIn.isBinaryPreviewFile(url) else { return }
         if fileModes[entry.id] == .preview {
@@ -2553,16 +2548,7 @@ final class WorkspaceWindowModel: ObservableObject {
         let changes = DiskChanges(events) { fileManager.fileExists(atPath: $0.path) }
         guard !changes.isEmpty else { return }
         for explorer in explorers.values {
-            explorer.outline.refresh(changes)
-            if !explorer.selection.isEmpty {
-                explorer.selection = Set(explorer.selection.map { changes.destination(of: $0) ?? $0 })
-            }
-            if let primary = explorer.primarySelection, let moved = changes.destination(of: primary) {
-                explorer.primarySelection = moved
-            }
-            if let moved = changes.destination(of: explorer.browsedFolder) {
-                explorer.browsedFolder = moved
-            }
+            explorer.apply(changes)
         }
         if !changes.renames.isEmpty { followRenames(changes) }
         dropMissingFiles()
@@ -2607,25 +2593,11 @@ final class WorkspaceWindowModel: ObservableObject {
     /// Applies a rename performed inside Pre immediately without waiting for FSEvents.
     func applyLocalRename(_ changes: DiskChanges, selecting target: URL?) {
         for explorer in explorers.values {
-            explorer.outline.refresh(changes)
-            var updated = false
-            if !explorer.selection.isEmpty {
-                let remapped = Set(explorer.selection.map { changes.destination(of: $0) ?? $0 })
-                if remapped != explorer.selection {
-                    explorer.selection = remapped
-                    updated = true
-                }
-            }
-            if let primary = explorer.primarySelection, let moved = changes.destination(of: primary) {
-                explorer.primarySelection = moved
-                updated = true
-            }
-            if let moved = changes.destination(of: explorer.browsedFolder) {
-                explorer.browsedFolder = moved
-            }
-            if !updated, let target, DiskChanges.url(target, isAtOrUnder: explorer.root),
-               explorer.outline.rows.contains(where: { $0.id == target }) {
-                explorer.selectSingle(target)
+            let selection = explorer.selection
+            explorer.apply(changes)
+            if explorer.selection == selection, let target {
+                let folder = FileNode.canonical(target.deletingLastPathComponent())
+                if folder == explorer.root || explorer.outline.isExpanded(folder) { explorer.selectSingle(target) }
             }
         }
         followRenames(changes)
@@ -2751,7 +2723,7 @@ final class WorkspaceWindowModel: ObservableObject {
         if let explorer = explorers[folder] { return explorer }
         // Each reference folder is its own local root; only the main folder's identity runs tasks.
         let workspace = localWorkspace.flatMap { $0.root == folder ? $0 : nil } ?? LocalWorkspace(path: folder.path)
-        let explorer = FileExplorerModel(workspace: workspace)
+        let explorer = FileExplorerModel(root: folder, mode: .columns) { try workspace.children(of: $0, in: workspace.id) }
         explorers[folder] = explorer
         return explorer
     }

@@ -6,6 +6,8 @@ public struct FileNode: Identifiable, Hashable, Sendable {
     public let url: URL
     public let name: String
     public let isDirectory: Bool
+    /// Only iPad listings look this up; `.local` elsewhere.
+    public var availability = FileAvailability.local
 
     public init(url: URL, name: String, isDirectory: Bool) {
         self.url = FileNode.canonical(url)

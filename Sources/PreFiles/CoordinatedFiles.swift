@@ -41,7 +41,11 @@ public enum CoordinatedFiles {
     }
 
     public static func children(of folder: URL, in workspace: LocalWorkspace) throws -> [FileNode] {
-        try coordinate(reading: folder) { _ in try workspace.children(of: folder, in: workspace.id) }
+        try coordinate(reading: folder) { _ in try workspace.children(of: folder, in: workspace.id) }.map { node in
+            var node = node
+            node.availability = availability(of: node.url)
+            return node
+        }
     }
 
     /// Writes atomically, refusing when the file no longer matches `expected` (the digest it had

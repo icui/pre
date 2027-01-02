@@ -253,7 +253,7 @@ private struct SidebarEntryRow: View {
                 onPeek: { model.showPopup(decorated, fromSidebar: true) }
             )
             IPadEntryDragSource(
-                entry: decorated, isInPane: isInPane, inSidebar: true,
+                entry: decorated, isInPane: isInPane, inList: true,
                 onBeginDrag: { model.beginDrag(entry.id, isPopup: false) },
                 onEndDrag: { model.endDrag() }
             )

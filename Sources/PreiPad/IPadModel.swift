@@ -24,17 +24,6 @@ struct Buffer {
     var isEdited: Bool { text != saved.text }
 }
 
-struct FolderItem {
-    var node: FileNode
-    var availability: FileAvailability
-}
-
-enum FolderListing {
-    case loading
-    case loaded([FolderItem])
-    case failed(String)
-}
-
 enum FileState {
     case loading
     case open
@@ -685,7 +674,7 @@ final class IPadModel: ObservableObject {
 
     func refreshContents() {
         revision += 1
-        for url in listings.keys { loadFolder(url, force: true) }
+        for explorer in explorers.values { explorer.refreshAll() }
         for url in fileStates.keys { load(url, force: true) }
         refreshGit()
         reloadTasks()
@@ -1868,8 +1857,11 @@ final class IPadModel: ObservableObject {
     /// Where New File and New Folder create: the focused folder, beside the focused file, or in the project's folder.
     private var newItemFolder: URL? {
         guard let root = workspace?.root else { return nil }
-        guard let entry = area.activeEntry.flatMap(entry(id:)), let url = entry.url, canMutateFileItem(url) else { return root }
-        return entry.kind.showsExplorer ? url : entry.kind == .file ? url.deletingLastPathComponent() : root
+        guard let entry = area.activeEntry.flatMap(entry(id:)), let url = entry.url else { return root }
+        // The project's own folder can't be changed, but its explorer may show a subfolder.
+        if entry.kind.showsExplorer, let folder = explorer(for: url)?.activeFolder,
+           folder == FileNode.canonical(root) || canMutateFileItem(folder) { return folder }
+        return entry.kind == .file && canMutateFileItem(url) ? url.deletingLastPathComponent() : root
     }
 
     func begin(_ action: ProjectFileAction, at url: URL, asPopup: Bool? = nil) {
@@ -1927,37 +1919,32 @@ final class IPadModel: ObservableObject {
             recent.replace(old.id, with: new)
             renameInLayout(old.id, to: new)
         }
-        for path in Set(fileStates.keys).union(buffers.keys).union(listings.keys) {
+        for path in Set(fileStates.keys).union(buffers.keys) {
             guard let moved = changes.destination(of: path), moved != path else { continue }
             reads[path] = nil
             if buffers[moved]?.isEdited != true { buffers[moved] = buffers.removeValue(forKey: path) }
             fileStates[moved] = fileStates.removeValue(forKey: path)
-            listings[moved] = listings.removeValue(forKey: path)
         }
+        // An explorer of a renamed folder is made anew under its new name.
+        explorers = explorers.filter { changes.destination(of: $0.key) == nil }
+        for explorer in explorers.values { explorer.apply(changes) }
     }
 
     // MARK: Folders
 
-    /// Folder contents shown in explorers, read on demand and kept while the project is open.
-    @Published private(set) var listings: [URL: FolderListing] = [:]
+    /// One explorer per folder, kept so its expanded folders and view survive switching entries.
+    private(set) var explorers: [URL: FileExplorerModel] = [:]
+    private var explorerChanges: [URL: AnyCancellable] = [:]
 
-    /// Reads a folder's children unless they're already read; `force` reads again (pull to refresh).
-    func loadFolder(_ url: URL, force: Bool = false) {
-        guard let workspace, force || listings[url] == nil else { return }
-        if listings[url] == nil { listings[url] = .loading }
-        let request = UUID()
-        reads[url] = request
-        Task {
-            let result = await Task.detached {
-                Result { try CoordinatedFiles.children(of: url, in: workspace).map { FolderItem(node: $0, availability: CoordinatedFiles.availability(of: $0.url)) } }
-            }.value
-            guard reads[url] == request else { return }
-            reads[url] = nil
-            switch result {
-            case .success(let items): listings[url] = .loaded(items)
-            case .failure(let error): listings[url] = .failed(error.localizedDescription)
-            }
-        }
+    func explorer(for folder: URL) -> FileExplorerModel? {
+        let folder = FileNode.canonical(folder)
+        if let explorer = explorers[folder] { return explorer }
+        guard let workspace else { return nil }
+        let explorer = FileExplorerModel(root: folder, mode: .tree) { try CoordinatedFiles.children(of: $0, in: workspace) }
+        explorers[folder] = explorer
+        // The command palette searches the listings.
+        explorerChanges[folder] = explorer.$outline.dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        return explorer
     }
 
     // MARK: Files

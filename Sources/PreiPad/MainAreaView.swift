@@ -797,14 +797,15 @@ extension UIView {
     }
 }
 
-/// Native `UIDragInteraction` attached to a sidebar row, pane header, or popup header so both
+/// Native `UIDragInteraction` attached to a sidebar or explorer row, pane header, or popup header so both
 /// touch-and-hold and pointer drags start cleanly and always notify `onEndDrag` even when
 /// cancelled (keeping `draggingEntryID` and dragged popups from getting stuck).
 struct IPadEntryDragSource: UIViewRepresentable {
     @Environment(\.self) private var environment
     let entry: SmartEntry
     let isInPane: Bool
-    let inSidebar: Bool
+    /// A list row's whole cell starts the drag, and its button keeps its taps.
+    let inList: Bool
     let onBeginDrag: () -> Void
     let onEndDrag: () -> Void
 
@@ -837,7 +838,7 @@ struct IPadEntryDragSource: UIViewRepresentable {
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
-        view.isUserInteractionEnabled = !inSidebar
+        view.isUserInteractionEnabled = !inList
         view.onAttach = { [weak coordinator = context.coordinator] anchor in
             coordinator?.attach(to: anchor)
         }
@@ -879,11 +880,11 @@ struct IPadEntryDragSource: UIViewRepresentable {
         func attach(to anchor: UIView) {
             // Share the menu's hit target. A list owns a cell per row, but SwiftUI can
             // share one superview across many headers, so each title hosts its own drag.
-            let host = parent.inSidebar ? (anchor.enclosingCell ?? anchor) : anchor
+            let host = parent.inList ? (anchor.enclosingCell ?? anchor) : anchor
             guard hostView !== host else { return }
             detach()
             host.addInteraction(interaction)
-            if !parent.inSidebar {
+            if !parent.inList {
                 CompactMenuPresenter.attachCoordinatedInteraction(to: host)
             }
             hostView = host
@@ -1005,7 +1006,7 @@ private struct PaneHeader: View {
         .overlay {
             if let entry {
                 IPadEntryDragSource(
-                    entry: entry, isInPane: !isPopup, inSidebar: false,
+                    entry: entry, isInPane: !isPopup, inList: false,
                     onBeginDrag: { model.beginDrag(entry.id, isPopup: isPopup) },
                     onEndDrag: { model.endDrag() }
                 )
@@ -1112,10 +1113,11 @@ private struct PaneHeader: View {
 
     @ViewBuilder private var entryControls: some View {
         if let entry, entry.kind.showsExplorer, let url = entry.url {
-            ExplorerHeaderControls(items: model.settings.paneHeaderControls(for: entry.kind)) {
-                model.begin(.file, at: url)
+            let explorer = model.explorer(for: url)
+            ExplorerHeaderControls(items: model.settings.paneHeaderControls(for: entry.kind), explorer: explorer) {
+                model.begin(.file, at: explorer?.activeFolder ?? url)
             } newFolder: {
-                model.begin(.folder, at: url)
+                model.begin(.folder, at: explorer?.activeFolder ?? url)
             }
         } else if let entry, entry.kind == .find {
             ProjectFindHeaderControls(state: model.findInFiles)
@@ -1520,7 +1522,7 @@ private struct EntryContent: View {
             case .home:
                 IPadHomeView(inPopup: inPopup)
             case .mainFolder, .folder:
-                if let url = entry.url { ExplorerView(root: url, inPopup: inPopup).id(url) }
+                if let url = entry.url, let explorer = model.explorer(for: url) { ExplorerView(explorer: explorer, inPopup: inPopup).id(url) }
             case .file:
                 if let shown = model.hostFile(shownBy: entry), let repo = model.git, let sync = model.hostBranches {
                     IPadHostFileView(file: shown.file, mode: shown.mode, repo: repo, sync: sync).id("host:\(entry.id)")

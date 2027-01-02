@@ -55,19 +55,23 @@ struct FileOutlineTests {
     @Test func expandingShowsChildrenIndentedUnderTheirFolder() throws {
         let root = try tree()
         var outline = FileOutline(root: root.url)
+        outline.list()
         #expect(describe(outline) == ["Sources", "README.md"])
         let sources = root.url.appending(path: "Sources").standardizedFileURL
         outline.expand(sources)
         outline.expand(sources.appending(path: "Parser"))
+        outline.list()
         #expect(describe(outline) == ["Sources/", "  Parser/", "    Lexer.swift", "  main.swift", "README.md"])
     }
 
     @Test func collapsingHidesDescendantsButRemembersTheirState() throws {
         let root = try tree()
         var outline = FileOutline(root: root.url)
+        outline.list()
         let sources = root.url.appending(path: "Sources").standardizedFileURL
         outline.expand(sources)
         outline.expand(sources.appending(path: "Parser"))
+        outline.list()
         outline.toggle(sources)
         #expect(describe(outline) == ["Sources", "README.md"])
         outline.toggle(sources)
@@ -75,16 +79,35 @@ struct FileOutlineTests {
     }
 
     @Test func foldersAreListedOnlyWhenFirstExpanded() throws {
-        let listed = Listed()
-        var outline = FileOutline(root: URL(fileURLWithPath: "/r")) { folder in
-            listed.append(folder.path)
-            return folder.path == "/r" ? [FileNode(url: URL(fileURLWithPath: "/r/a"), name: "a", isDirectory: true)] : []
-        }
-        #expect(listed.paths == ["/r"])
-        outline.expand(URL(fileURLWithPath: "/r/a"))
-        outline.collapse(URL(fileURLWithPath: "/r/a"))
-        outline.expand(URL(fileURLWithPath: "/r/a"))
-        #expect(listed.paths == ["/r", "/r/a"])
+        let folder = URL(fileURLWithPath: "/r/a")
+        var outline = FileOutline(root: URL(fileURLWithPath: "/r"))
+        #expect(outline.takePending() == [URL(fileURLWithPath: "/r")])
+        #expect(outline.status(of: outline.root) == .loading)
+        outline.apply([outline.root: .success([FileNode(url: folder, name: "a", isDirectory: true)])])
+        #expect(outline.pending.isEmpty)
+        outline.expand(folder)
+        #expect(outline.takePending() == [folder])
+        outline.apply([folder: .success([])])
+        outline.collapse(folder)
+        outline.expand(folder)
+        #expect(outline.pending.isEmpty)
+        #expect(outline.status(of: folder) == .empty)
+    }
+
+    @Test func columnsFollowTheListedPathAndStopAtMissingFolders() throws {
+        let root = try tree()
+        var outline = FileOutline(root: root.url)
+        let parser = FileNode.canonical(root.url.appending(path: "Sources/Parser"))
+        let sources = FileNode.canonical(root.url.appending(path: "Sources"))
+        let lexer = parser.appending(path: "Lexer.swift")
+        outline.list()
+        outline.expandAncestors(of: lexer)
+        outline.list()
+        #expect(outline.path(to: lexer) == [outline.root, sources, parser])
+        #expect(outline.path(to: parser) == [outline.root, sources, parser])
+        #expect(outline.path(to: parser.appending(path: "Gone.swift")) == [outline.root, sources, parser])
+        #expect(outline.path(to: sources.appending(path: "gone/x.swift")) == [outline.root, sources])
+        #expect(outline.path(to: URL(filePath: "/elsewhere/x")) == [outline.root])
     }
 
     @Test func arrowKeysExpandEnterCollapseAndClimb() throws {
@@ -92,7 +115,9 @@ struct FileOutlineTests {
         var outline = FileOutline(root: root.url)
         let sources = FileNode.canonical(root.url.appending(path: "Sources"))
         let parser = FileNode.canonical(sources.appending(path: "Parser"))
+        outline.list()
         #expect(outline.moveRight(from: sources) == sources)
+        outline.list()
         #expect(outline.isExpanded(sources))
         #expect(outline.moveRight(from: sources) == parser)
         #expect(outline.moveLeft(from: parser) == sources)
@@ -106,13 +131,16 @@ struct FileOutlineTests {
 
     @Test func anUnreadableFolderRecordsItsFailure() {
         struct Denied: Error {}
-        let outline = FileOutline(root: URL(fileURLWithPath: "/r")) { _ in throw Denied() }
+        var outline = FileOutline(root: URL(fileURLWithPath: "/r"))
+        outline.apply([outline.root: .failure(Denied())])
         #expect(outline.rows.isEmpty)
         #expect(outline.failures[URL(fileURLWithPath: "/r")] != nil)
     }
 }
 
-private final class Listed: @unchecked Sendable {
-    private(set) var paths: [String] = []
-    func append(_ path: String) { paths.append(path) }
+extension FileOutline {
+    /// Lists pending folders at once, as the explorer does in the background.
+    mutating func list(_ children: (URL) throws -> [FileNode] = { try FileTree.children(of: $0) }) {
+        apply(Dictionary(uniqueKeysWithValues: takePending().map { folder in (folder, Result { try children(folder) }) }))
+    }
 }

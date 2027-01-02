@@ -67,12 +67,14 @@ public struct PaneHeaderCardControls: View {
 /// New File and New Folder in an explorer's header.
 public struct ExplorerHeaderControls: View {
     let items: [PaneHeaderItem]
+    let explorer: FileExplorerModel?
     let newFile: () -> Void
     let newFolder: () -> Void
 
     /// `items` are the shown header controls in order; others are ignored.
-    public init(items: [PaneHeaderItem], newFile: @escaping () -> Void, newFolder: @escaping () -> Void) {
+    public init(items: [PaneHeaderItem], explorer: FileExplorerModel?, newFile: @escaping () -> Void, newFolder: @escaping () -> Void) {
         self.items = items
+        self.explorer = explorer
         self.newFile = newFile
         self.newFolder = newFolder
     }
@@ -80,6 +82,7 @@ public struct ExplorerHeaderControls: View {
     public var body: some View {
         ForEach(items, id: \.self) { item in
             switch item {
+            case .explorerView: if let explorer { ExplorerModePicker(explorer: explorer) }
             case .newFile: PaneHeaderButton("New File", systemImage: "doc.badge.plus", help: "New File…", action: newFile)
             case .newFolder: PaneHeaderButton("New Folder", systemImage: "folder.badge.plus", help: "New Folder…", action: newFolder)
             default: EmptyView()

@@ -36,11 +36,13 @@ import Testing
             FileNode(url: URL(filePath: path), name: URL(filePath: path).lastPathComponent, isDirectory: dir)
         }
         disk.tree = ["/w": [node("/w/src", dir: true), node("/w/a.txt")], "/w/src": [node("/w/src/x.swift")]]
-        var outline = FileOutline(root: root) { url in
+        func list(_ url: URL) throws -> [FileNode] {
             guard let nodes = disk.tree[url.path] else { throw CocoaError(.fileReadNoSuchFile) }
             return nodes
         }
+        var outline = FileOutline(root: root)
         outline.expand(URL(filePath: "/w/src"))
+        outline.list(list)
         #expect(outline.rows.map(\.node.name) == ["src", "x.swift", "a.txt"])
 
         // A file created at the root, and src renamed to lib.
@@ -50,6 +52,7 @@ import Testing
         changes.folders = [root]
         changes.renames = [.init(from: URL(filePath: "/w/src"), to: URL(filePath: "/w/lib"))]
         outline.refresh(changes)
+        outline.list(list)
         #expect(outline.rows.map(\.node.name) == ["lib", "x.swift", "a.txt", "b.txt"])
         #expect(outline.children[URL(filePath: "/w/src")] == nil)
 
@@ -58,6 +61,7 @@ import Testing
         changes = DiskChanges()
         changes.folders = [root]
         outline.refresh(changes)
+        outline.list(list)
         #expect(outline.rows.map(\.node.name) == ["a.txt"])
         #expect(!outline.isExpanded(URL(filePath: "/w/lib")))
     }

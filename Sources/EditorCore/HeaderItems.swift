@@ -166,7 +166,7 @@ public enum PaneHeaderItem: String, HeaderItem {
     /// Controls for features the iPad doesn't have.
     #if os(iOS)
     private static let unavailable: Set<PaneHeaderItem> = [
-        .reviewComments, .diffOutline, .explorerView, .chatBackgroundTasks, .chatOutline, .changedFiles,
+        .reviewComments, .diffOutline, .chatBackgroundTasks, .chatOutline, .changedFiles,
         .terminalRerun, .settingsControls, .findControls, .tasksEditorControls
     ]
     #else

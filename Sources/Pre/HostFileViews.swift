@@ -45,15 +45,15 @@ struct HostFileView: View {
                      openLocal: isHere ? { window.openFileLink(ChatFileLink(fileURL: url, line: nil)) } : nil) { text, shown in
             HostTextPane(text: text, url: url, shown: shown, entryID: entry.id, window: window)
         } preview: { text in
-            FilePreviewRegistry.shared.renderer(for: url, presentation: .pane).makeView(
+            FilePreviewRegistry.shared.renderer(for: url).makeView(
                 source: FilePreviewSource(url: url, contentType: FilePreviewCatalog.contentType(for: url), liveText: text, revision: text.hashValue,
                                           isRemote: true, baseURL: isHere ? url.deletingLastPathComponent() : nil),
-                context: FilePreviewContext(presentation: .pane, window: window, deferNativeView: false, entryID: entry.id)
+                context: FilePreviewContext(window: window, deferNativeView: false, entryID: entry.id)
             )
         } binaryPreview: { copy in
-            FilePreviewRegistry.shared.renderer(for: copy, presentation: .pane).makeView(
+            FilePreviewRegistry.shared.renderer(for: copy).makeView(
                 source: FilePreviewSource(url: copy, contentType: FilePreviewCatalog.contentType(for: copy), liveText: nil, revision: 0, isRemote: true),
-                context: FilePreviewContext(presentation: .pane, window: window, deferNativeView: false, entryID: entry.id)
+                context: FilePreviewContext(window: window, deferNativeView: false, entryID: entry.id)
             )
         } diff: {
             DiffPatchView(document: $0, unifiedText: AttributedString(), entryID: entry.id, window: window)

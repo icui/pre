@@ -1,5 +1,6 @@
 import AppKit
 import EditorCore
+import PreWorkspaceUI
 import SwiftUI
 
 /// Workspace file operations (New File, New Folder, Rename, Duplicate, Move to Trash, Reveal in Finder)
@@ -38,7 +39,7 @@ extension WorkspaceWindowModel {
     var fileOperationTargetURL: URL? {
         if let explorer = activeExplorer {
             if explorer.selection.count > 1 { return nil }
-            return explorer.singleSelection ?? explorer.activeColumnFolder
+            return explorer.singleSelection ?? explorer.activeFolder
         }
         if let entry = area.activeEntry.flatMap(entry(id:)), entry.kind == .file, let url = entry.url {
             return FileNode.canonical(url)
@@ -58,17 +59,17 @@ extension WorkspaceWindowModel {
     var fileOperationTargetURLs: [URL] {
         if let explorer = activeExplorer {
             let selected = explorer.selectedURLs
-            return selected.isEmpty ? [explorer.activeColumnFolder] : selected
+            return selected.isEmpty ? [explorer.activeFolder] : selected
         }
         return fileOperationTargetURL.map { [$0] } ?? []
     }
 
     /// Folder inside `explorer` where a new item relative to `selection` should be created.
     func targetFolder(in explorer: FileExplorerModel, selection: URL?) -> URL {
-        guard let selection else { return explorer.activeColumnFolder }
+        guard let selection else { return explorer.activeFolder }
         let canonical = FileNode.canonical(selection)
-        if let row = explorer.outline.rows.first(where: { $0.id == canonical }) {
-            return row.node.isDirectory ? canonical : FileNode.canonical(canonical.deletingLastPathComponent())
+        if let node = explorer.outline.node(for: canonical) {
+            return node.isDirectory ? canonical : FileNode.canonical(canonical.deletingLastPathComponent())
         }
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: canonical.path, isDirectory: &isDir), isDir.boolValue {
@@ -349,8 +350,7 @@ extension WorkspaceWindowModel {
             for explorer in openExplorers {
                 let matching = copies.filter { DiskChanges.url($0, isAtOrUnder: explorer.root) }
                 if !matching.isEmpty {
-                    explorer.selection = Set(matching)
-                    explorer.primarySelection = matching.last
+                    explorer.select(matching)
                 }
             }
             refreshGit()
@@ -480,10 +480,7 @@ extension WorkspaceWindowModel {
         openFolder(resolved.folder)
         guard let item = resolved.select else { return }
         let explorer = explorer(for: resolved.folder)
-        guard let node = explorer.outline.children[resolved.folder]?.first(where: { $0.url == item }) else {
-            return
-        }
-        explorer.reveal(node)
+        explorer.reveal(item)
     }
 
     /// Finder-consistent keyboard shortcuts when a file explorer holds key focus.
@@ -504,12 +501,8 @@ extension WorkspaceWindowModel {
                 let isDirectory = FileManager.default.fileExists(atPath: only.path, isDirectory: &isDir) && isDir.boolValue
                 if isDirectory {
                     switch explorer.mode {
-                    case .list, .icons:
-                        explorer.navigateInto(only)
-                    case .columns:
-                        openFolder(only)
-                    case .outline:
-                        explorer.outline.toggle(only)
+                    case .columns: openFolder(only)
+                    case .tree: explorer.update { $0.toggle(only) }
                     }
                 } else {
                     openFile(only, relativeTo: explorer.root)
@@ -521,7 +514,7 @@ extension WorkspaceWindowModel {
         }
         // ⌘↑: Navigate to enclosing folder.
         if keyCode == 126, flags == .command {
-            return explorer.navigateToEnclosingFolder()
+            return explorer.selectEnclosingFolder()
         }
         // Return: Rename single selected item (Finder convention).
         if keyCode == 36, flags.isEmpty {
@@ -545,7 +538,7 @@ extension WorkspaceWindowModel {
         }
         // ⌘A: Select all items in the current explorer view.
         if keyCode == 0, flags == .command {
-            explorer.selectAllInCurrentView()
+            explorer.selectAll()
             return true
         }
         // ⌘C: Copy selected item(s) to the system pasteboard (Finder-compatible).
@@ -649,9 +642,8 @@ extension WorkspaceWindowModel {
         for explorer in openExplorers {
             let matching = urls.filter { DiskChanges.url($0, isAtOrUnder: explorer.root) }
             if !matching.isEmpty {
-                for url in matching { expandAncestors(of: url, in: explorer) }
-                explorer.selection = Set(matching)
-                explorer.primarySelection = matching.last
+                for url in matching { explorer.update { $0.expandAncestors(of: url) } }
+                explorer.select(matching)
             }
         }
     }
@@ -826,38 +818,14 @@ extension WorkspaceWindowModel {
                                             selecting selectTarget: URL?, clearingUnder cleared: URL? = nil) {
         for explorer in openExplorers {
             if let expandTarget, DiskChanges.url(expandTarget, isAtOrUnder: explorer.root) {
-                expandAncestors(of: expandTarget, in: explorer)
+                explorer.update { $0.expandAncestors(of: expandTarget) }
             }
-            explorer.outline.refresh(changes)
-            if let selectTarget, DiskChanges.url(selectTarget, isAtOrUnder: explorer.root),
-               explorer.outline.rows.contains(where: { $0.id == selectTarget }) {
-                explorer.selectSingle(selectTarget)
+            explorer.apply(changes)
+            if let selectTarget, DiskChanges.url(selectTarget, isAtOrUnder: explorer.root) {
+                explorer.reveal(selectTarget)
             } else if let cleared {
-                let remaining = explorer.selection.filter { !DiskChanges.url($0, isAtOrUnder: cleared) }
-                if remaining.count != explorer.selection.count {
-                    explorer.selection = remaining
-                    if let primary = explorer.primarySelection, !remaining.contains(primary) {
-                        explorer.primarySelection = remaining.first
-                    }
-                }
-                if DiskChanges.url(explorer.browsedFolder, isAtOrUnder: cleared) {
-                    explorer.browsedFolder = explorer.root
-                }
+                explorer.deselect { DiskChanges.url($0, isAtOrUnder: cleared) }
             }
-        }
-    }
-
-    private func expandAncestors(of url: URL, in explorer: FileExplorerModel) {
-        var ancestors: [URL] = []
-        var cursor = FileNode.canonical(url.deletingLastPathComponent())
-        while cursor != explorer.root && DiskChanges.url(cursor, isAtOrUnder: explorer.root) {
-            ancestors.append(cursor)
-            let next = FileNode.canonical(cursor.deletingLastPathComponent())
-            if next == cursor { break }
-            cursor = next
-        }
-        for folder in ancestors.reversed() {
-            explorer.outline.expand(folder)
         }
     }
 

@@ -72,43 +72,6 @@ private struct SettingsHeaderControls: View {
     }
 }
 
-private struct ExplorerModePicker: View {
-    @ObservedObject var explorer: FileExplorerModel
-
-    private func symbol(for mode: FileExplorerModel.Mode) -> String {
-        switch mode {
-        case .columns: "rectangle.split.3x1"
-        case .icons: "square.grid.2x2"
-        case .list: "list.bullet"
-        case .outline: "list.bullet.indent"
-        }
-    }
-
-    var body: some View {
-        Menu {
-            Picker("Explorer view", selection: $explorer.mode) {
-                ForEach(FileExplorerModel.Mode.allCases, id: \.self) { mode in
-                    Label(mode.rawValue, systemImage: symbol(for: mode)).tag(mode)
-                }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            HStack(spacing: 2) {
-                Image(systemName: symbol(for: explorer.mode))
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
-            }
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(FlatToolbarButtonStyle(elevatesWhenPressed: true))
-        .fixedSize()
-        .accessibilityLabel("Explorer view")
-        .accessibilityValue(explorer.mode.rawValue)
-        .help("Change explorer view (\(explorer.mode.rawValue))")
-    }
-}
-
 /// Shared header, toolbar buttons, divider and `MainArea` used by both `EntryCard` and
 /// `CoreAnimationCardOpener` so every entry kind renders identically during open and at rest.
 struct EntryCardContent: View {
@@ -250,12 +213,10 @@ struct EntryCardContent: View {
                 .accessibilityLabel("Rerun")
             }
         case .taskRun, .taskProblems, .taskEdit: taskControl(item, for: entry)
-        case .explorerView:
-            if let url = entry.url { ExplorerModePicker(explorer: window.explorer(for: url)) }
-        case .newFile, .newFolder:
+        case .explorerView, .newFile, .newFolder:
             if let url = entry.url {
                 let explorer = window.explorer(for: url)
-                ExplorerHeaderControls(items: [item]) {
+                ExplorerHeaderControls(items: [item], explorer: explorer) {
                     window.promptNewFile(in: window.targetFolder(
                         in: explorer, selection: explorer.primarySelection ?? explorer.selection.first))
                 } newFolder: {

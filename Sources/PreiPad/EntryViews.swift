@@ -5,137 +5,73 @@ import SwiftUI
 
 // MARK: - Explorer
 
-/// A folder's contents as an expandable tree. Files and folders open through the shared
-/// "row inside a view" rule: in a popup they stack another popup, in a pane they use the layout.
+/// A folder's contents, in the explorer the Mac also uses. Files and folders open through the
+/// shared "row inside a view" rule: in a popup they stack another popup, in a pane they use the layout.
 struct ExplorerView: View {
     @EnvironmentObject private var model: IPadModel
-    let root: URL
+    @ObservedObject var explorer: FileExplorerModel
     let inPopup: Bool
 
+    private var root: URL { explorer.root }
+
     var body: some View {
-        List {
-            FolderChildren(root: root, url: root, inPopup: inPopup)
-            Color.clear
-                .frame(height: 120)
-                .contentShape(Rectangle())
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-                .compactContextMenu { folderCanvasMenu }
+        FileExplorerView(model: explorer, badge: badge) { label, node, _ in
+            let entry = model.entry(for: node.url, isDirectory: node.isDirectory)
+            Button { tap(node) } label: { label }
+                .foregroundStyle(.primary)
+                .compactContextMenu(wholeRow: true) { menu(for: node) }
+                .background {
+                    IPadEntryDragSource(
+                        entry: entry, isInPane: false, inList: true,
+                        // Dragging out of a popup hides it, so the panes can take the drop.
+                        onBeginDrag: { model.beginDrag(entry.id, isPopup: inPopup) },
+                        onEndDrag: { model.endDrag() }
+                    )
+                }
+        } canvas: { folder in
+            Color.clear.compactContextMenu(wholeRow: true) { canvasMenu(folder) }
+        } list: { list, _ in
+            list.refreshable { model.refreshContents() }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .onAppear { model.loadFolder(root) }
-        .refreshable { model.refreshContents() }
+    }
+
+    private func tap(_ node: FileNode) {
+        explorer.selectSingle(node.url)
+        if !node.isDirectory {
+            model.openFromView(model.entry(for: node.url, isDirectory: false), inPopup: inPopup)
+        } else if explorer.mode == .tree {
+            explorer.update { $0.toggle(node.url) }
+        }
+    }
+
+    private func badge(_ node: FileNode) -> SmartEntry.Badge? {
+        guard !node.isDirectory else { return nil }
+        if model.buffers[node.url]?.isEdited == true { return .unsaved }
+        return model.git?.badge(for: node.url).map(SmartEntry.Badge.git)
     }
 
     @ContextMenuItemsBuilder
-    private var folderCanvasMenu: [ContextMenuItem] {
+    private func canvasMenu(_ folder: URL) -> [ContextMenuItem] {
         ContextMenuItem.button(EditorCommand.newFile.descriptor.title, systemImage: "doc.badge.plus") {
-            model.begin(.file, at: root)
+            model.begin(.file, at: folder)
         }
         ContextMenuItem.button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
-            model.begin(.folder, at: root)
+            model.begin(.folder, at: folder)
         }
         ContextMenuItem.divider
-        ContextMenuItem.emptyPanePin(isPinned: model.isFolderPinnedToEmptyPane(root)) {
-            model.toggleEmptyPanePinnedFolder(root)
+        ContextMenuItem.emptyPanePin(isPinned: model.isFolderPinnedToEmptyPane(folder)) {
+            model.toggleEmptyPanePinnedFolder(folder)
         }
-        if root == model.workspace?.root, !model.hasGitDirectory {
+        if folder == model.workspace?.root, !model.hasGitDirectory {
             ContextMenuItem.divider
             ContextMenuItem.button("Initialize Git Repository", systemImage: "arrow.triangle.branch") {
                 model.initializeRepository()
             }
         }
     }
-}
-
-private struct FolderChildren: View {
-    @EnvironmentObject private var model: IPadModel
-    let root: URL
-    let url: URL
-    let inPopup: Bool
-
-    var body: some View {
-        switch model.listings[url] {
-        case .failed(let error)?:
-            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.paneSecondary)
-                .listRowBackground(Color.clear)
-        case .loaded(let items)? where items.isEmpty:
-            Text("Empty Folder").foregroundStyle(.paneSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .compactContextMenu(wholeRow: true) {
-                    ContextMenuItem.button(EditorCommand.newFile.descriptor.title, systemImage: "doc.badge.plus") {
-                        model.begin(.file, at: url)
-                    }
-                    ContextMenuItem.button(EditorCommand.newFolder.descriptor.title, systemImage: "folder.badge.plus") {
-                        model.begin(.folder, at: url)
-                    }
-                    ContextMenuItem.divider
-                    ContextMenuItem.emptyPanePin(isPinned: model.isFolderPinnedToEmptyPane(url)) {
-                        model.toggleEmptyPanePinnedFolder(url)
-                    }
-                }
-                .listRowBackground(Color.clear)
-        case .loaded(let items)?:
-            ForEach(items, id: \.node.url) { item in
-                ExplorerRow(root: root, node: item.node, availability: item.availability, inPopup: inPopup)
-            }
-        case .loading?, nil:
-            ProgressView().frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-        }
-    }
-}
-
-private struct ExplorerRow: View {
-    @EnvironmentObject private var model: IPadModel
-    let root: URL
-    let node: FileNode
-    let availability: FileAvailability
-    let inPopup: Bool
-    @State private var isExpanded = false
-
-    var body: some View {
-        if node.isDirectory {
-            DisclosureGroup(isExpanded: $isExpanded) {
-                if isExpanded { FolderChildren(root: root, url: node.url, inPopup: inPopup) }
-            } label: {
-                FileTypeIconLabel(node: node)
-                    .compactContextMenu(wholeRow: true) { menu }
-            }
-            .onChange(of: isExpanded) { _, expanded in
-                if expanded { model.loadFolder(node.url) }
-            }
-            .listRowBackground(Color.clear)
-        } else {
-            Button {
-                model.openFromView(model.entry(for: node.url, isDirectory: false), inPopup: inPopup)
-            } label: {
-                HStack {
-                    FileTypeIconLabel(node: node)
-                    Spacer()
-                    if model.buffers[node.url]?.isEdited == true {
-                        SmartEntryBadge(badge: .unsaved)
-                            .accessibilityLabel("Edited")
-                    } else if let code = model.git?.badge(for: node.url) {
-                        GitStatusLabel(code: code, compact: false)
-                    }
-                    if availability == .notDownloaded {
-                        Image(systemName: "icloud.and.arrow.down").foregroundStyle(.paneSecondary)
-                            .accessibilityLabel("Not downloaded")
-                    }
-                }
-            }
-            .foregroundStyle(.primary)
-            .compactContextMenu(wholeRow: true) { menu }
-            .listRowBackground(Color.clear)
-        }
-    }
 
     @ContextMenuItemsBuilder
-    private var menu: [ContextMenuItem] {
+    private func menu(for node: FileNode) -> [ContextMenuItem] {
         let entry = model.entry(for: node.url, isDirectory: node.isDirectory)
         let targetFolder = node.isDirectory
             ? node.url
@@ -196,19 +132,6 @@ private struct ExplorerRow: View {
             ) {
                 model.openContainingFolder(node.url)
             }
-        }
-    }
-}
-
-private struct FileTypeIconLabel: View {
-    let node: FileNode
-
-    var body: some View {
-        Label {
-            Text(node.name).lineLimit(1).truncationMode(.middle)
-        } icon: {
-            FileTypeIconView(fileName: node.name, isDirectory: node.isDirectory, size: 15)
-                .foregroundStyle(.paneSecondary)
         }
     }
 }

@@ -358,7 +358,7 @@ extension PaneHeaderItem: HeaderItemSymbol {
         case .fileModes: "doc.text"
         case .reviewComments: "text.bubble"
         case .diffOutline, .chatOutline: "list.bullet"
-        case .explorerView: "square.grid.2x2"
+        case .explorerView: "rectangle.split.3x1"
         case .newFile: "doc.badge.plus"
         case .newFolder: "folder.badge.plus"
         case .chatLocation: "server.rack"
