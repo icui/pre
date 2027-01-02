@@ -73,6 +73,28 @@ public final class TitlebarPopoverState: ObservableObject {
     }
 }
 
+public struct TitlebarBaseUpdateControl<Model: GitChangesModel>: View {
+    @ObservedObject var model: Model
+
+    public init(model: Model) {
+        self.model = model
+    }
+
+    public var body: some View {
+        if let base = model.pendingBaseUpdate {
+            let title = "Update from “\(base)”"
+            Button { model.mergeBranch(base) } label: {
+                Image(systemName: TitlebarItem.updateFromBase.symbolName)
+                    .font(.titlebarSymbol(14))
+            }
+            .titlebarButton()
+            .disabled(!model.canMergeCurrentBranch)
+            .accessibilityLabel(title)
+            .help(title)
+        }
+    }
+}
+
 public struct TitlebarBranchControl: View {
     /// Opening and managing worktrees, on the Mac only.
     public struct Worktrees {

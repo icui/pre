@@ -69,6 +69,12 @@ public protocol GitChangesModel: ObservableObject {
 }
 
 public extension GitChangesModel {
+    var pendingBaseUpdate: String? {
+        guard let git, git.operation == nil, let relation = git.baseRelation, !relation.hasBase,
+              relation.base == git.baseBranch(configuredDefault: configuredDefaultBranch) else { return nil }
+        return relation.base
+    }
+
     func mergeBranch(_ name: String) {
         guard let git, name != git.status.branch, git.operation == nil, branchMerge?.phase != .running else { return }
         let merge = BranchMerge(source: name, target: git.status.branch)

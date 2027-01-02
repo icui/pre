@@ -38,7 +38,7 @@ struct TitlebarSideControls: View {
             controls(without: actions.union([.pullRequest]))
             controls(without: actions.union(runsHere ? [.pullRequest] : [.pullRequest, .branch]), hostName: !runsHere)
             controls(without: actions.union([.pullRequest, .branch]), hostName: false)
-            controls(without: actions.union([.pullRequest, .branch, .changes]), hostName: false)
+            controls(without: actions.union([.pullRequest, .branch, .updateFromBase, .changes]), hostName: false)
         }
     }
 
@@ -56,6 +56,8 @@ struct TitlebarSideControls: View {
         switch item {
         case .branch:
             if let repo = model.git { MacBranchControl(model: model, repo: repo) }
+        case .updateFromBase:
+            TitlebarBaseUpdateControl(model: model)
         case .changes:
             if let repo = model.git {
                 let count = repo.status.changes.count + model.remoteChangeCount

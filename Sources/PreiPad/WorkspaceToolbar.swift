@@ -18,7 +18,7 @@ struct WorkspaceToolbarFit {
     private static let iconWidth: CGFloat = 54
     private static let gaps: CGFloat = 32
     /// Buttons that share a background.
-    static let gitItems: Set<TitlebarItem> = [.branch, .changes]
+    static let gitItems: Set<TitlebarItem> = [.branch, .updateFromBase, .changes]
     static let newItems: Set<TitlebarItem> = [.newChat, .newTerminal]
     static let layoutItems: Set<TitlebarItem> = [.layoutMenu, .splitRight, .splitBelow, .newPopup]
 
@@ -49,7 +49,7 @@ struct WorkspaceToolbarFit {
         guard model.workspace != nil else { return }
 
         let activity = model.toolbarActivity
-        let priority: [TitlebarItem] = [.host, .branch, .changes, .activity, .problems, .runTask, .newChat, .newTerminal,
+        let priority: [TitlebarItem] = [.host, .branch, .changes, .updateFromBase, .activity, .problems, .runTask, .newChat, .newTerminal,
                                         .layoutMenu, .splitRight, .splitBelow, .newPopup]
         let leadingItems = model.settings.titlebarItems(on: .leading)
         let trailingItems = model.settings.titlebarItems(on: .trailing)
@@ -62,6 +62,7 @@ struct WorkspaceToolbarFit {
             switch item {
             // The sidebar's bar has the branch while it shows.
             case .host where model.hostBranches == nil, .branch where model.git == nil || isSidebarShown,
+                 .updateFromBase where model.pendingBaseUpdate == nil,
                  .changes where model.git == nil && model.gitRepositoryError == nil,
                  .activity where activity.isEmpty, .problems where model.problems.totalCount == 0:
                 continue
@@ -231,6 +232,8 @@ private struct WorkspaceToolbarControl: View {
                                       mergeInto: { model.mergeCurrentBranch(into: $0) },
                                       openChanges: { model.open(repo.changes) })
             }
+        case .updateFromBase:
+            TitlebarBaseUpdateControl(model: model)
         case .changes:
             if let repo = model.git {
                 TitlebarChangesControl(count: model.changedFileCount) {

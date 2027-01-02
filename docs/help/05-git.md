@@ -130,6 +130,10 @@ While one of these runs, the branch button in the title bar shows a spinner, the
 
 Pre remembers where a branch came from when you create it with **New Branch…**, **New Workspace…** or **New Worktree**. For other branches, and once that branch is deleted, it uses the default branch.
 
+Use **Customize Toolbar…** to show or hide **Update from Base**. The default toolbar hides it. If you’ve already changed which buttons are visible, it may be enabled already.
+
+When enabled, the down-arrow button appears when your branch is behind its base on this device. Click it to run **Update from**. The base stays unchanged, and the button disappears when you catch up.
+
 Before merging into another branch, commit or discard uncommitted files. **Sync and Merge** also needs work to be finished where the other branch is open, and no uncommitted edits there to files your branch changed. If something is in the way, Pre says what before it changes anything.
 
 If **Sync “main” and Merge** stops for conflicts, they're in your branch and none of your commits are in `main` yet. With a host chosen under **Run On**, `main` on this device may already have caught up with its own newer commits from the host. Resolve them, choose **Commit Merge**, then choose **Sync “main” and Merge** again. **Merge into** can't pick a branch that's open in another workspace.

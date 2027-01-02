@@ -22,6 +22,7 @@ public enum TitlebarSide: Sendable {
 public enum TitlebarItem: String, HeaderItem {
     case sidebarToggle
     case branch
+    case updateFromBase
     case changes
     case host
     case pullRequest
@@ -40,6 +41,7 @@ public enum TitlebarItem: String, HeaderItem {
         switch self {
         case .sidebarToggle: "Sidebar Toggle"
         case .branch: "Branch & Worktree"
+        case .updateFromBase: "Update from Base"
         case .changes: "Changes"
         case .host: "Execution Host"
         case .pullRequest: "Pull Request & Checks"
@@ -60,6 +62,7 @@ public enum TitlebarItem: String, HeaderItem {
     public var condition: String? {
         switch self {
         case .branch, .changes: "In Git projects"
+        case .updateFromBase: "When behind the base branch"
         case .pullRequest: "With an open pull request"
         case .activity: "While chats or tasks run"
         case .problems: "When there are problems"
@@ -73,7 +76,7 @@ public enum TitlebarItem: String, HeaderItem {
     /// Items hidden by default so the title bar stays focused on window identity,
     /// unified input, and on-demand status.
     public static let defaultHidden: [TitlebarItem] = [
-        .runTask, .newChat, .newTerminal, .layoutMenu, .splitRight, .splitBelow, .newPopup
+        .updateFromBase, .runTask, .newChat, .newTerminal, .layoutMenu, .splitRight, .splitBelow, .newPopup
     ]
 
     /// The iPad has the host beside the ⋯ menu.

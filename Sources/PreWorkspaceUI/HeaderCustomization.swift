@@ -332,6 +332,7 @@ extension TitlebarItem: HeaderItemSymbol {
         switch self {
         case .sidebarToggle: "sidebar.leading"
         case .branch: "arrow.triangle.branch"
+        case .updateFromBase: "arrow.down.circle"
         case .changes: "plusminus"
         case .host: "server.rack"
         case .pullRequest: "arrow.triangle.pull"
