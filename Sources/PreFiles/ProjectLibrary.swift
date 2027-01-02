@@ -92,9 +92,10 @@ public struct ProjectLibrary: Sendable {
 
     /// Documents is the source of truth for app-managed projects: a folder added in Files
     /// appears, and one deleted or renamed there drops out (a rename comes back as new).
+    /// `.Trash`, where Files keeps deleted items, is never a project.
     public mutating func reconcile(fileManager: FileManager = .default) {
         let names = Set(((try? FileTree.children(of: documents, fileManager: fileManager)) ?? [])
-            .filter(\.isDirectory).map(\.name))
+            .filter { $0.isDirectory && $0.name != ".Trash" }.map(\.name))
         projects.removeAll { project in
             if case .appManaged(let name) = project.location { return !names.contains(name) }
             return false
